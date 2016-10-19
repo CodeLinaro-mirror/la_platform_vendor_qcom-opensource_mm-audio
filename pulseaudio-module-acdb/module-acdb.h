@@ -51,32 +51,6 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NB_FS 8000
 #define WB_FS 16000
 
-#define NUM_ROLES 9
-enum {
-    ROLE_NONE,//index = 0
-    ROLE_VIDEO,
-    ROLE_MUSIC,
-    ROLE_GAME,
-    ROLE_EVENT,
-    ROLE_PHONE,
-    ROLE_ANIMATION,
-    ROLE_PRODUCTION,
-    ROLE_A11Y,
-    ROLE_MAX
-};
-
-static const char* role_names[NUM_ROLES] = {
-    "none",
-    "video",
-    "music",
-    "game",
-    "event",
-    "phone",
-    "animation",
-    "production",
-    "a11y",
-};
-
 typedef int  (*acdb_init_t)(const char *, char *, int);
 typedef void (*acdb_send_audio_cal_t)(int, int, int , int);
 typedef void (*acdb_deallocate_t)();
@@ -88,8 +62,10 @@ typedef enum {
     PCM_PLAYBACK_DRIVER_SIDE,
     PCM_CAPTURE,
     VOICE_CALL,
-    HFP_CALL,
-    HFP_CALL_WB,
+    HFP_UPLINK,
+    HFP_DOWNLINK,
+    HFP_WB_UPLINK,
+    HFP_WB_DOWNLINK,
     ICC_CALL,
 } usecase_type_t;
 

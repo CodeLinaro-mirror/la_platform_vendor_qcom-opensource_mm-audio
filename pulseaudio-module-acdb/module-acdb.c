@@ -43,7 +43,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 PA_MODULE_AUTHOR("AGL audio");
 PA_MODULE_DESCRIPTION("Load Audio Calibration Data When Audio Usecase Setup");
-PA_MODULE_VERSION("test v1");
+PA_MODULE_VERSION(PACKAGE_VERSION);
 PA_MODULE_LOAD_ONCE(false);
 
 static const char* const valid_modargs[] = {
@@ -54,140 +54,186 @@ struct userdata{
     pa_core *core;
     pa_module *module;
     pa_modargs *modargs;
-    pa_hook_slot *sink_input_new_hook_slot,
-                 *source_output_new_hook_slot;
+    pa_hook_slot *sink_input_put_hook_slot,
+                 *source_output_put_hook_slot;
     void *acdb_handle;
     acdb_init_t acdb_init;
     acdb_send_audio_cal_t acdb_send_audio_cal;
     acdb_deallocate_t acdb_deallocate;
 };
 
-static uint32_t get_role_index(const char* role) {
-    pa_assert(role);
+static usecase_type_t get_usecase_type_id(const char* role, int capability){
+    usecase_type_t usecase_id;
 
-    for (uint32_t i = ROLE_NONE; i < NUM_ROLES; ++i)
-        if (pa_streq(role, role_names[i]))
-            return i;
+    if (pa_streq(role, "music") || pa_streq(role, "event"))
+        usecase_id = PCM_PLAYBACK;
+    else if (pa_streq(role, "navi"))
+        usecase_id = PCM_PLAYBACK_DRIVER_SIDE;
+    else if (pa_streq(role, "voice_rec"))
+        usecase_id = PCM_CAPTURE;
+    else if (pa_streq(role, "voice_call"))
+        usecase_id = VOICE_CALL;
+    else if (pa_streq(role, "hfp_uplink"))
+        usecase_id = HFP_UPLINK;
+    else if (pa_streq(role, "hfp_downlink"))
+        usecase_id = HFP_DOWNLINK;
+    else if (pa_streq(role, "hfp_wb_uplink"))
+        usecase_id = HFP_WB_UPLINK;
+    else if (pa_streq(role, "hfp_wb_downlink"))
+        usecase_id = HFP_WB_DOWNLINK;
+    else if (pa_streq(role, "icc_call"))
+        usecase_id = ICC_CALL;
+    else{
+        if (capability == ACDB_DEV_TYPE_OUT) {
+            pa_log_info("%s:Using default PLAYBACK usecase type.",__func__);
+            usecase_id = PCM_PLAYBACK;
+        }
+        else {
+            /* capability == ACDB_DEV_TYPE_OUT */
+            pa_log_info("%s:Using default CAPTURE usecase type.",__func__);
+            usecase_id = PCM_CAPTURE;
+        }
+    }
 
-    return PA_INVALID_INDEX;
+    return usecase_id;
+
 }
 
-static pa_hook_result_t sink_input_new_hook_callback(pa_core *c, pa_sink_input_new_data *new_data, struct userdata *udata){
+static int get_acdb_device_id(usecase_type_t usecase_id, int capability){
+    int acdb_dev_id = 0;
+
+    if (capability == ACDB_DEV_TYPE_OUT) {
+        switch(usecase_id){
+            case PCM_PLAYBACK:
+                acdb_dev_id = 41;
+                break;
+            case HFP_UPLINK:
+                acdb_dev_id = 21;
+                break;
+            case HFP_DOWNLINK:
+            case HFP_WB_DOWNLINK:
+                acdb_dev_id = 15;
+                break;
+            case HFP_WB_UPLINK:
+                acdb_dev_id = 39;
+                break;
+            case VOICE_CALL:
+                acdb_dev_id = 94;
+                break;
+            case ICC_CALL:
+                acdb_dev_id = 16;
+                break;
+            case PCM_PLAYBACK_DRIVER_SIDE:
+                acdb_dev_id = 14;
+                break;
+            default:
+                pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase_id);
+              }
+    }
+    else {
+        /* capability == ACDB_DEV_TYPE_IN */
+        switch(usecase_id){
+            case PCM_CAPTURE:
+            case HFP_UPLINK:
+            case HFP_WB_UPLINK:
+                acdb_dev_id = 11;
+                break;
+            case HFP_DOWNLINK:
+                acdb_dev_id = 20;
+                break;
+            case HFP_WB_DOWNLINK:
+                acdb_dev_id = 38;
+                break;
+            case VOICE_CALL:
+                acdb_dev_id = 95;
+                break;
+            case ICC_CALL:
+                acdb_dev_id = 13;
+                break;
+            default:
+                pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase_id);
+        }
+    }
+
+    return acdb_dev_id;
+}
+
+static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *sink_input, struct userdata *udata){
     struct userdata *my_data = (struct userdata *)udata;
     int acdb_dev_id = 0;
     audio_usecase usecase;
     const char *role;
-    uint32_t role_index = 0;
+    int capability = ACDB_DEV_TYPE_OUT;
+    int app_id = APP_ID_OUT;
 
-    pa_log_info("%s: SINK_INPUT_NEW hook fired", __func__);
+    pa_log_info("%s: SINK_INPUT_PUT hook fired", __func__);
 
-    //get sample rate
-    usecase.sample_rate = new_data->sample_spec.rate;
+    /* get sample rate */
+    usecase.sample_rate = sink_input->sample_spec.rate;
     pa_log_debug("%s: sample rate is (%d)", __func__, usecase.sample_rate);
 
-    if(!(role = pa_proplist_gets(new_data->proplist, PA_PROP_MEDIA_ROLE)))
-        role_index = get_role_index("none");
-    else
-        role_index = get_role_index(role);
-    pa_log_debug("%s: role %s's index is (%d)", __func__, role, role_index);
+    /* get media role */
+    role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
+    if(!role)
+        role = "none";
+    pa_log_debug("%s: Media role is (%s)", __func__, role);
 
-    //figure out usecase.type
-    switch (role_index){
-        case ROLE_NONE:
-        case ROLE_MUSIC:
-            usecase.type = PCM_PLAYBACK;
-            break;
-        default:
-            pa_log("%s: no usecase type matched for role (%s)", __func__, role);
-            return -1;
+    if (pa_streq(role, "abstract")){
+        pa_log_info("Got abstract role, skip it.");
+        return PA_HOOK_OK;
     }
-    pa_log_debug("%s: acdb id is (%d)", __func__, usecase.type);
 
-    //get acdb id
-    switch(usecase.type){
-        case PCM_PLAYBACK:
-            acdb_dev_id = 41;
-            break;
-        case HFP_CALL:
-            acdb_dev_id = 21;
-            break;
-        case HFP_CALL_WB:
-            acdb_dev_id = 39;
-            break;
-        case VOICE_CALL:
-            acdb_dev_id = 94;
-            break;
-        case ICC_CALL:
-            acdb_dev_id = 16;
-            break;
-        case PCM_PLAYBACK_DRIVER_SIDE:
-            acdb_dev_id = 14;
-            break;
-        default:
-            pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase.type);
-            return -1;
-    }
+    /* figure out usecase.type */
+    usecase.type = get_usecase_type_id(role, capability);
+    pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
+
+    /* get acdb id */
+    acdb_dev_id = get_acdb_device_id(usecase.type, capability);
     pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
 
-    //send payload to acdbloader
-    pa_log_debug("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, ACDB_DEV_TYPE_OUT, APP_ID_OUT, usecase.sample_rate);
+    /* send payload to acdbloader */
+    pa_log_info("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
+    my_data->acdb_send_audio_cal(acdb_dev_id, capability, app_id, usecase.sample_rate);
 
     return PA_HOOK_OK;
 }
 
-static pa_hook_result_t source_output_new_hook_callback(pa_core *c, pa_source_output_new_data *new_data, struct userdata *udata){
+static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_output *source_output, struct userdata *udata){
     struct userdata *my_data = (struct userdata *)udata;
     int acdb_dev_id = 0;
     audio_usecase usecase;
     const char *role;
-    uint32_t role_index = 0;
+    int capability = ACDB_DEV_TYPE_IN;
+    int app_id = APP_ID_IN;
 
-    pa_log_info("%s: SOURCE_OUTPUT_NEW hook fired", __func__);
+    pa_log_info("%s: SOURCE_OUTPUT_PUT hook fired", __func__);
 
-    //get sample rate
-    usecase.sample_rate = new_data->sample_spec.rate;
+    /* get sample rate */
+    usecase.sample_rate = source_output->sample_spec.rate;
     pa_log_debug("%s: sample rate is (%d)", __func__, usecase.sample_rate);
 
-    if(!(role = pa_proplist_gets(new_data->proplist, PA_PROP_MEDIA_ROLE)))
-        role_index = get_role_index("none");
-    else
-        role_index = get_role_index(role);
-    pa_log_debug("%s: role %s's index is (%d)", __func__, role, role_index);
+    /* get media role */
+    role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
+    if(!role)
+        role = "none";
+    pa_log_debug("%s: Media role is (%s)", __func__, role);
 
-    //figure out usecase.type
-    switch (role_index){
-    case ROLE_NONE:
-    case ROLE_MUSIC:
-        usecase.type = PCM_CAPTURE;
-        break;
-    default:
-        pa_log("%s: no usecase type matched for role (%s)", __func__, role);
-        return -1;
+    if (pa_streq(role,"abstract")){
+        pa_log_info("Got abstract role, skip it.");
+        return PA_HOOK_OK;
     }
-    pa_log_debug("%s: acdb id is (%d)", __func__, usecase.type);
 
-    //get acdb id
-    switch(usecase.type){
-    case PCM_CAPTURE:
-    case HFP_CALL:
-    case HFP_CALL_WB:
-        acdb_dev_id = 11;
-        break;
-    case VOICE_CALL:
-        acdb_dev_id = 95;
-        break;
-    case ICC_CALL:
-        acdb_dev_id = 13;
-        break;
-    default:
-        pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase.type);
-        return -1;
-    }
+    /* figure out usecase.type */
+    usecase.type = get_usecase_type_id(role, capability);
+    pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
+
+    /* get acdb id */
+    acdb_dev_id = get_acdb_device_id(usecase.type, capability);
     pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
 
-    pa_log_debug("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, ACDB_DEV_TYPE_IN, APP_ID_IN, usecase.sample_rate);
+    /* send payload to acdbloader */
+    pa_log_info("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
+    my_data->acdb_send_audio_cal(acdb_dev_id, capability, app_id, usecase.sample_rate);
 
     return PA_HOOK_OK;
 }
@@ -224,12 +270,9 @@ int pa__init(pa_module* m)
         pa_log("%s:could not find the symbol acdb_loader_init from %s", __func__, LIB_ACDB_LOADER);
 
     ret_acdb_init = u->acdb_init(NULL, NULL, 0);
-    if(ret_acdb_init){
+    if(ret_acdb_init)
         pa_log("%s: Error initializing ACDB returned = %d",__func__, ret_acdb_init);
-
         /* know issue: acdb_init fail because allocate_memory failed. */
-        //goto fail;
-    }
     else
         pa_log_info("%s:Initialize ACDB successful!", __func__);
 
@@ -241,9 +284,9 @@ int pa__init(pa_module* m)
     if(!u->acdb_deallocate)
         pa_log("%s:could not find the symbol acdb_loader_deallocate_ACDB from %s", __func__, LIB_ACDB_LOADER);
 
-    u->sink_input_new_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_NEW], PA_HOOK_EARLY, (pa_hook_cb_t) sink_input_new_hook_callback, u);
+    u->sink_input_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_PUT], PA_HOOK_NORMAL, (pa_hook_cb_t) sink_input_put_hook_callback, u);
 
-    u->source_output_new_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_NEW], PA_HOOK_EARLY, (pa_hook_cb_t) source_output_new_hook_callback, u);
+    u->source_output_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_PUT], PA_HOOK_NORMAL, (pa_hook_cb_t) source_output_put_hook_callback, u);
 
     return 0;
 
@@ -262,11 +305,11 @@ void pa__done(pa_module* m)
         if(u->modargs)
             pa_modargs_free(u->modargs);
 
-        if(u->sink_input_new_hook_slot)
-            pa_hook_slot_free(u->sink_input_new_hook_slot);
+        if(u->sink_input_put_hook_slot)
+            pa_hook_slot_free(u->sink_input_put_hook_slot);
 
-        if(u->source_output_new_hook_slot)
-            pa_hook_slot_free(u->source_output_new_hook_slot);
+        if(u->source_output_put_hook_slot)
+            pa_hook_slot_free(u->source_output_put_hook_slot);
 
 /* know issue: acdb_deallocate cause invalid pointer, comment it for now */
 /*
