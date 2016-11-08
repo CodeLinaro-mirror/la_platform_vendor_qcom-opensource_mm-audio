@@ -43,13 +43,10 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LIB_ACDB_LOADER "libacdbloader.so"
 
 #define ACDB_DEV_TYPE_OUT 1
-#define ACDB_DEV_TYPE_IN 2
+#define ACDB_DEV_TYPE_IN  2
 
-#define APP_ID_IN 0x11130
-#define APP_ID_OUT 0x11132
-
-#define NB_FS 8000
-#define WB_FS 16000
+#define APP_ID_OUT 0x11130 /* Rx_Path */
+#define APP_ID_IN  0x11132 /* Tx_Path */
 
 typedef int  (*acdb_init_t)(const char *, char *, int);
 typedef void (*acdb_send_audio_cal_t)(int, int, int , int);
