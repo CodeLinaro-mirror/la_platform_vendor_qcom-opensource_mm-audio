@@ -136,7 +136,7 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability){
             case PCM_CAPTURE:
             case HFP_UPLINK:
             case HFP_WB_UPLINK:
-                acdb_dev_id = 11;
+                acdb_dev_id = 80;
                 break;
             case HFP_DOWNLINK:
                 acdb_dev_id = 20;
