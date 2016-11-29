@@ -322,12 +322,11 @@ void pa__done(pa_module* m)
         if(u->source_output_put_hook_slot)
             pa_hook_slot_free(u->source_output_put_hook_slot);
 
-/* know issue: acdb_deallocate cause invalid pointer, comment it for now */
-/*
-        if(u->acdb_deallocate)
+        if(u->acdb_deallocate) {
             pa_log_info("%s:deallocating for ACDB ...", __func__);
             u->acdb_deallocate();
-*/
+	}
+
         if(u->acdb_handle){
             dlclose(u->acdb_handle);
             pa_log_info("%s:DLCLOSE successful for %s", __func__, LIB_ACDB_LOADER);
