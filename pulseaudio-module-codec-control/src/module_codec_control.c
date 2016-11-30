@@ -61,6 +61,8 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(pa_core *c, void 
         } else if ((!strcmp(role, "hfp_downlink")) || (!strcmp(role, "hfp_uplink"))
                   || (!strcmp(role, "hfp_wb_downlink")) || (!strcmp(role, "hfp_wb_uplink"))) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_HFP_VOICE_CALL;
+        } else if (!strcmp(role, "sdars_tuner_local_amp")) {
+            usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
         } else {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
         }
@@ -198,6 +200,13 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
 
+    /* CODEC path does not need to be enabled/disabled for the capture path of
+     * SDARS tuner use case. The tuner data feeds directly into the DSP from
+     * the tuner HW.
+     */
+    if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
+        return ret;
+
     usecase = audio_codec_get_usecase(c, (void *)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
     pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
 
@@ -223,6 +232,13 @@ static pa_hook_result_t source_output_unlink_hook_callback(pa_core *c, pa_source
     //get media role
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
     if ((role != NULL) && !strcmp(role, "abstract"))
+        return ret;
+
+    /* CODEC path does not need to be enabled/disabled for the capture path of
+     * SDARS tuner use case. The tuner data feeds directly into the DSP from
+     * the tuner HW.
+     */
+    if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
         return ret;
 
     usecase = audio_codec_get_usecase(c, (void *)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
