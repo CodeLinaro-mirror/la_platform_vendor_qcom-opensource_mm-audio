@@ -83,6 +83,8 @@ static usecase_type_t get_usecase_type_id(const char* role, int capability){
         usecase_id = HFP_WB_DOWNLINK;
     else if (pa_streq(role, "icc_call"))
         usecase_id = ICC_CALL;
+    else if (pa_streq(role, "sdars_tuner_local_amp"))
+        usecase_id = SDARS_TUNER_LOCAL_AMP;
     else{
         if (capability == ACDB_DEV_TYPE_OUT) {
             pa_log_info("%s:Using default PLAYBACK usecase type.",__func__);
@@ -105,6 +107,7 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability){
     if (capability == ACDB_DEV_TYPE_OUT) {
         switch(usecase_id){
             case PCM_PLAYBACK:
+            case SDARS_TUNER_LOCAL_AMP:
                 acdb_dev_id = 41;
                 break;
             case HFP_UPLINK:
@@ -220,6 +223,14 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
 
     if (pa_streq(role,"abstract")){
         pa_log_info("Got abstract role, skip it.");
+        return PA_HOOK_OK;
+    }
+
+    /* The capture path for the SDARS tuner does not require calibration since
+     * there will be no PP blocks used in the DSP.
+     */
+    if (pa_streq(role,"sdars_tuner_local_amp")){
+        pa_log_info("Got sdars_tuner_local_amp role, skip it.");
         return PA_HOOK_OK;
     }
 

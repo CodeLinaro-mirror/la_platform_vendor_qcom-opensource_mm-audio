@@ -64,6 +64,7 @@ typedef enum {
     HFP_WB_UPLINK,
     HFP_WB_DOWNLINK,
     ICC_CALL,
+    SDARS_TUNER_LOCAL_AMP,
 } usecase_type_t;
 
 struct audio_usecase{
