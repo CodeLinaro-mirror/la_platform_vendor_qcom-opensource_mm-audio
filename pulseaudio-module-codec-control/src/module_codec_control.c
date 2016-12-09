@@ -59,6 +59,14 @@ enum {
 
 #define EXT_VERSION 1
 
+static unsigned int codec_control_hash_func(cc_codec_t *p) {
+    return ((p->dir & 0x3) << 5) | (p->usecase & 0x1F);
+}
+
+static int codec_control_compare_func(cc_codec_t *a, cc_codec_t *b) {
+    return ((a->dir == b->dir) && (a->usecase == b->usecase)) ? 0 : -1;
+}
+
 static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(audio_hal_plugin_direction_type_t dir,
                                                              const char *role) {
     audio_hal_plugin_usecase_type_t usecase;
@@ -80,7 +88,7 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(audio_hal_plugin_
                   || (pa_streq(role, "hfp_wb_downlink")) || (pa_streq(role, "hfp_wb_uplink"))) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_HFP_VOICE_CALL;
         } else if (pa_streq(role, "sdars_tuner_local_amp")) {
-            usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
+            usecase = AUDIO_HAL_PLUGIN_USECASE_SDARS_PLAYBACK;
         } else {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
         }
@@ -106,8 +114,8 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(audio_hal_plugin_
     return usecase;
 }
 
-static int audio_codec_enable(pa_core *c, void *pad, struct cc_userdata *u, audio_hal_plugin_direction_type_t dir,
-	                                                audio_hal_plugin_usecase_type_t usecase) {
+static int audio_codec_enable(pa_core *c, void *pad, struct cc_userdata *u,
+        audio_hal_plugin_direction_type_t dir, audio_hal_plugin_usecase_type_t usecase) {
     audio_hal_plugin_codec_enable_t codec_enable;
     audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_ENABLE;
     int ret = 0;
@@ -129,8 +137,8 @@ static int audio_codec_enable(pa_core *c, void *pad, struct cc_userdata *u, audi
     return ret;
 }
 
-static int audio_codec_disable(pa_core *c, void *pad, struct cc_userdata *u, audio_hal_plugin_direction_type_t dir,
-	                                                audio_hal_plugin_usecase_type_t usecase) {
+static int audio_codec_disable(pa_core *c, void *pad, struct cc_userdata *u,
+        audio_hal_plugin_direction_type_t dir, audio_hal_plugin_usecase_type_t usecase) {
     audio_hal_plugin_codec_disable_t codec_disable;
     audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_DISABLE;
     int ret = 0;
@@ -146,6 +154,76 @@ static int audio_codec_disable(pa_core *c, void *pad, struct cc_userdata *u, aud
     }
 
     pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+/* Enable codec and update the counter */
+static int audio_codec_activate_codec(struct cc_userdata *u,
+        audio_hal_plugin_direction_type_t dir, const char *role) {
+    int ret = 0;
+    cc_codec_t *cp, *tmp;
+    uint32_t idx;
+    audio_hal_plugin_usecase_type_t usecase = audio_codec_get_usecase(dir, role);
+
+    /* Store codec information */
+    cp = pa_xnew0(cc_codec_t, 1);
+    if (!cp) {
+        pa_log_error("%s Failed to allocate cc_codec_t node", __FUNCTION__);
+        return -1;
+    }
+    cp->usecase = usecase;
+    cp->active_cnt = 1;
+    cp->dir = dir;
+    tmp = cp;
+
+    pa_log_debug("%s codec list size: %d BEFORE", __FUNCTION__, pa_idxset_size(u->codec_list));
+    ret = pa_idxset_put(u->codec_list, cp, &idx);
+    if (ret == -1) { /* The codec is already in the list, concurrency */
+        pa_xfree(cp);
+        ret = audio_codec_enable(NULL, NULL, u, dir, usecase);
+        if (ret)
+            goto end;
+        tmp = pa_idxset_get_by_index(u->codec_list, idx);
+        tmp->active_cnt++;
+    } else { /* The codec is not in the list */
+        ret = audio_codec_enable(NULL, NULL, u, dir, usecase);
+        if (ret)
+            goto end;
+    }
+    pa_log_debug("%s [%s:%d:%d] active_cnt=%d", __FUNCTION__, role, usecase, dir, tmp->active_cnt);
+    pa_log_debug("%s codec list size: %d AFTER", __FUNCTION__, pa_idxset_size(u->codec_list));
+end:
+    return ret;
+}
+
+/* Disable codec and update the counter. Return 1 if not find codec in list */
+static int audio_codec_inactivate_codec(struct cc_userdata *u,
+        audio_hal_plugin_direction_type_t dir, const char *role) {
+    audio_hal_plugin_usecase_type_t usecase;
+    cc_codec_t *cp, *tmp = NULL;
+    uint32_t idx;
+    int ret = 1;
+
+    usecase = audio_codec_get_usecase(dir, role);
+
+    pa_log_debug("%s codec list size: %d BEFORE", __FUNCTION__, pa_idxset_size(u->codec_list));
+    PA_IDXSET_FOREACH(cp, u->codec_list, idx) {
+        if ((dir == cp->dir) && (usecase == cp->usecase)) {
+            do {
+                cp->active_cnt--;
+                pa_log_debug("%s [%s:%d:%d] active_cnt=%d", __FUNCTION__, role, usecase, dir, cp->active_cnt);
+                ret = audio_codec_disable(NULL, NULL, u, dir, usecase);
+                if (ret)
+                    return ret;
+            } while (cp->active_cnt);
+            tmp = pa_idxset_remove_by_index(u->codec_list, idx);
+            if (tmp)
+                pa_xfree(tmp);
+            break;
+        }
+    }
+    pa_log_debug("%s codec list size: %d AFTER", __FUNCTION__, pa_idxset_size(u->codec_list));
+end:
     return ret;
 }
 
@@ -859,69 +937,35 @@ fail:
 
 static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *sink_input, struct cc_userdata *u) {
     const char *role;
-    uint8_t role_index =0;
-    pa_sink *sink = sink_input->sink;
     int ret = PA_HOOK_OK;
-    audio_hal_plugin_usecase_type_t usecase;
 
     pa_log_debug("%s IN", __FUNCTION__);
 
-    //get media role
+    /* get media role */
     role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
 
-    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
-    pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
-
-    /* dir 0 for playback*/
-    ret = audio_codec_enable(c, (void*)sink_input, u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, usecase);
-    if(!ret){
-        ret = PA_HOOK_OK;
-    }else{
-        ret = PA_HOOK_CANCEL;
-    }
+    /* Stream playback began, enable the codec */
+    ret = audio_codec_activate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
+    if (ret < 0)
+        pa_log_error("%s error, role=%s", __FUNCTION__, role);
 
     pa_log_debug("%s OUT", __FUNCTION__);
-    return ret;
+    return PA_HOOK_OK;
 }
 
 static pa_hook_result_t sink_input_unlink_hook_callback(pa_core *c, pa_sink_input *sink_input, struct cc_userdata *u) {
-    const char *role;
-    pa_sink *sink = sink_input->sink;
-    int ret = PA_HOOK_OK;
-    audio_hal_plugin_usecase_type_t usecase;
-
-    pa_log_debug("%s IN", __FUNCTION__);
-
-    //get media role
-    role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
-    if ((role != NULL) && !strcmp(role, "abstract"))
-        return ret;
-
-    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
-    pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
-
-    ret = audio_codec_disable(c, sink_input, u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, usecase);
-    if(!ret){
-        ret = PA_HOOK_OK;
-    }else{
-        ret = PA_HOOK_CANCEL;
-    }
-
-    pa_log_debug("%s OUT", __FUNCTION__);
-    return ret;
+    return PA_HOOK_OK;
 }
 
 static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_output *source_output, struct cc_userdata *u) {
     const char *role;
-    pa_source *source = source_output->source;
     int ret = PA_HOOK_OK;
-    audio_hal_plugin_usecase_type_t usecase;
 
     pa_log_debug("%s IN", __FUNCTION__);
 
-    //get media role
+    /* get media role */
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
@@ -933,52 +977,120 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
         return ret;
 
-    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
-    pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
-
-    ret = audio_codec_enable(c, (void*)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, usecase);
-    if(!ret){
-        ret = PA_HOOK_OK;
-    }else{
-        ret = PA_HOOK_CANCEL;
-    }
+    /* Stream capture began, enable the codec */
+    ret = audio_codec_activate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
+    if (ret < 0)
+        pa_log_error("%s error, role=%s", __FUNCTION__, role);
 
     pa_log_debug("%s OUT", __FUNCTION__);
-    return ret;
+    return PA_HOOK_OK;
 }
 
 static pa_hook_result_t source_output_unlink_hook_callback(pa_core *c, pa_source_output *source_output, struct cc_userdata *u) {
-    const char *role;
-    pa_source *source = source_output->source;
+    return PA_HOOK_OK;
+}
+
+static pa_hook_result_t sink_input_move_finish_hook_callback(pa_core *c, pa_sink_input *sink_input, struct cc_userdata *u) {
+    const char *role, *sink_role;
+    pa_sink *sink = sink_input->sink;
     int ret = PA_HOOK_OK;
-    audio_hal_plugin_usecase_type_t usecase;
 
     pa_log_debug("%s IN", __FUNCTION__);
 
-    //get media role
-    role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
-    if ((role != NULL) && !strcmp(role, "abstract"))
+    /* FIXME: The sink media role was set by agl-audio-plugin module a little bit earlier */
+    role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
+    sink_role = pa_proplist_gets(sink->proplist, PA_PROP_MEDIA_ROLE);
+
+    /* Quit if the sink role is empty or the role of sink_input and sink are identical */
+    if (!sink_role || (!role && pa_streq(sink_role, "music")) || pa_streq(role, sink_role))
         return ret;
 
-    /* CODEC path does not need to be enabled/disabled for the capture path of
-     * SDARS tuner use case. The tuner data feeds directly into the DSP from
-     * the tuner HW.
-     */
-    if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
-        return ret;
-
-    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
-    pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
-
-    ret = audio_codec_disable(c, source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, usecase);
-    if(!ret){
-        ret = PA_HOOK_OK;
-    }else{
-        ret = PA_HOOK_CANCEL;
-    }
+    /* Enable the codec because a new alsa sink is activated */
+    ret = audio_codec_activate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, sink_role);
+    if (ret < 0)
+        pa_log_error("%s error, sink_role=%s", __FUNCTION__, sink_role);
 
     pa_log_debug("%s OUT", __FUNCTION__);
-    return ret;
+    return PA_HOOK_OK;
+}
+
+static pa_hook_result_t sink_state_changed_hook_callback(pa_core *c, pa_sink *sink, struct cc_userdata *u) {
+    const char *sink_role;
+    int ret = PA_HOOK_OK;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    if (sink->state != PA_SINK_SUSPENDED || pa_idxset_isempty(u->codec_list))
+        return ret;
+
+    /* FIXME: The media role was set by agl-audio-plugin module a little bit earlier */
+    sink_role = pa_proplist_gets(sink->proplist, PA_PROP_MEDIA_ROLE);
+
+    /* The alsa sink is suspended, disable the codec */
+    ret = audio_codec_inactivate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, sink_role);
+    if (ret < 0)
+        pa_log_error("%s error, sink_role=%s", __FUNCTION__, sink_role);
+
+    /* Add log for automation judgement */
+    if ((ret >= 0) && !pa_idxset_size(u->codec_list))
+        pa_log_info("%s codec control for %s succeed!", __FUNCTION__, sink_role);
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return PA_HOOK_OK;
+}
+
+static pa_hook_result_t source_output_move_finish_hook_callback(pa_core *c, pa_source_output *source_output, struct cc_userdata *u) {
+    const char *role, *source_role;
+    pa_source *source = source_output->source;
+    int ret = PA_HOOK_OK;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    /* FIXME: The source media role was set by agl-audio-plugin module a little bit earlier */
+    role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
+    source_role = pa_proplist_gets(source->proplist, PA_PROP_MEDIA_ROLE);
+
+    /* Quit if the source role is empty or the roles of source_output and source are identical */
+    if (!source_role || (!role && pa_streq(source_role, "record")) || pa_streq(role, source_role))
+        return ret;
+
+    /* Enable the codec because a new alsa source is activated */
+    ret = audio_codec_activate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, source_role);
+    if (ret < 0)
+        pa_log_error("%s error, source_role=%s", __FUNCTION__, source_role);
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return PA_HOOK_OK;
+}
+
+static pa_hook_result_t source_state_changed_hook_callback(pa_core *c, pa_source *source, struct cc_userdata *u) {
+    const char *dev_class, *source_role;
+    int ret = PA_HOOK_OK;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    if (source->state != PA_SOURCE_SUSPENDED || pa_idxset_isempty(u->codec_list))
+        return ret;
+
+    /* Bypass monitor sources with device.class "monitor" */
+    dev_class = pa_proplist_gets(source->proplist, PA_PROP_DEVICE_CLASS);
+    if (!pa_streq(dev_class, "sound"))
+        return ret;
+
+    /* FIXME: The media role was set by agl-audio-plugin module a little bit earlier */
+    source_role = pa_proplist_gets(source->proplist, PA_PROP_MEDIA_ROLE);
+
+    /* The alsa source is suspended, disable the codec */
+    ret = audio_codec_inactivate_codec(u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, source_role);
+    if (ret < 0)
+        pa_log_error("%s error, source_role=%s", __FUNCTION__, source_role);
+
+    /* Add log for automation judgement */
+    if ((ret >= 0) && !pa_idxset_size(u->codec_list))
+        pa_log_info("%s codec control for %s succeed!", __FUNCTION__, source_role);
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return PA_HOOK_OK;
 }
 
 int pa__init(pa_module*m) {
@@ -996,6 +1108,7 @@ int pa__init(pa_module*m) {
     m->userdata = u = pa_xnew0(struct cc_userdata, 1);
     u->core = m->core;
     u->module = m;
+    u->codec_list = pa_idxset_new((pa_hash_func_t)codec_control_hash_func, (pa_compare_func_t)codec_control_compare_func);
 
     u->protocol = pa_native_protocol_get(m->core);
     pa_native_protocol_install_ext(u->protocol, m, audio_codec_extension_cb);
@@ -1008,6 +1121,15 @@ int pa__init(pa_module*m) {
     /* A little bit later than module-stream-restore, a little bit earlier than module-intended-roles, module-rescue-streams, ... */
     u->sink_input_unlink_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_UNLINK], PA_HOOK_LATE+3, (pa_hook_cb_t) sink_input_unlink_hook_callback, u);
     u->source_output_unlink_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_UNLINK], PA_HOOK_LATE+3, (pa_hook_cb_t) source_output_unlink_hook_callback, u);
+
+    /* sink_input/source_output move callbacks, a little bit later than agl-audio-plugin and earlier than module-suspend-on-idle */
+    u->sink_input_move_finish_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_MOVE_FINISH], PA_HOOK_EARLY+5, (pa_hook_cb_t) sink_input_move_finish_hook_callback, u);
+    u->source_output_move_finish_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_MOVE_FINISH], PA_HOOK_EARLY+5, (pa_hook_cb_t) source_output_move_finish_hook_callback, u);
+
+    /* monitor the sink/source state change */
+    u->sink_state_changed_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_STATE_CHANGED], PA_HOOK_LATE+3, (pa_hook_cb_t) sink_state_changed_hook_callback, u);
+    u->source_state_changed_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_STATE_CHANGED], PA_HOOK_LATE+3, (pa_hook_cb_t) source_state_changed_hook_callback, u);
+
 
     u->plugin_handle = dlopen(LIB_PLUGIN_DRIVER, RTLD_NOW);
     if (u->plugin_handle == NULL) {
@@ -1043,6 +1165,22 @@ int pa__init(pa_module*m) {
         }
     }
 
+    /* Activate codecs before the alsa sink/source modules loading */
+    audio_hal_plugin_direction_type_t dir = AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK;
+    const char *role = "music";
+    ret = audio_codec_activate_codec(u, dir, role);
+    role = "navi";
+    ret |= audio_codec_activate_codec(u, dir, role);
+    role = "sdars_tuner_local_amp";
+    ret |= audio_codec_activate_codec(u, dir, role);
+    dir = AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+    role = "record";
+    ret |= audio_codec_activate_codec(u, dir, role);
+    if (ret) {
+        pa_log_error("init codec fail with ret = %d", ret);
+        goto fail;
+    }
+
     pa_log_info("Load Codec Control Module Success!!!");
     return 0;
 fail:
@@ -1076,6 +1214,21 @@ void pa__done(pa_module*m) {
 
     if (u->source_output_unlink_hook_slot)
         pa_hook_slot_free(u->source_output_unlink_hook_slot);
+
+    if (u->sink_input_move_finish_hook_slot)
+        pa_hook_slot_free(u->sink_input_move_finish_hook_slot);
+
+    if (u->source_output_move_finish_hook_slot)
+        pa_hook_slot_free(u->source_output_move_finish_hook_slot);
+
+    if (u->sink_state_changed_hook_slot)
+        pa_hook_slot_free(u->sink_state_changed_hook_slot);
+
+    if (u->source_state_changed_hook_slot)
+        pa_hook_slot_free(u->source_state_changed_hook_slot);
+
+    if (u->codec_list)
+        pa_idxset_free(u->codec_list, pa_xfree);
 
     if (u->audio_hal_plugin_deinit) {
     ret = u->audio_hal_plugin_deinit();

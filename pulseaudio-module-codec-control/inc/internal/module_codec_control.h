@@ -34,6 +34,8 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <pulsecore/modargs.h>
 #include <pulsecore/queue.h>
 #include <pulsecore/core.h>
+#include <pulsecore/idxset.h>
+#include <pulse/xmalloc.h>
 #include <dlfcn.h>
 #include <pulsecore/protocol-native.h>
 #include <pulsecore/core-util.h>
@@ -54,7 +56,11 @@ struct cc_userdata {
         *sink_input_put_hook_slot,
         *source_output_put_hook_slot,
         *sink_input_unlink_hook_slot,
-        *source_output_unlink_hook_slot;
+        *source_output_unlink_hook_slot,
+        *sink_input_move_finish_hook_slot,
+        *sink_state_changed_hook_slot,
+        *source_output_move_finish_hook_slot,
+        *source_state_changed_hook_slot;
     pa_time_event *save_time_event;
     /*role of media*/
     char *role;
@@ -65,6 +71,15 @@ struct cc_userdata {
     audio_hal_plugin_init_t        audio_hal_plugin_init;
     audio_hal_plugin_deinit_t      audio_hal_plugin_deinit;
     audio_hal_plugin_send_msg_t    audio_hal_plugin_send_msg;
+
+    /* a list of codecs */
+    struct pa_idxset *codec_list;
 };
 
+/* structure for the codec list */
+typedef struct {
+    audio_hal_plugin_direction_type_t dir;
+    audio_hal_plugin_usecase_type_t usecase;
+    uint32_t active_cnt;
+} cc_codec_t;
 #endif
