@@ -35,6 +35,12 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <pulsecore/queue.h>
 #include <pulsecore/core.h>
 #include <dlfcn.h>
+#include <pulsecore/protocol-native.h>
+#include <pulsecore/core-util.h>
+#include <pulsecore/tagstruct.h>
+#include <pulsecore/pstream.h>
+#include <pulsecore/pstream-util.h>
+
 #include "audio_hal_plugin.h"
 
 typedef int32_t (*audio_hal_plugin_init_t)(void);
@@ -52,6 +58,7 @@ struct cc_userdata {
     pa_time_event *save_time_event;
     /*role of media*/
     char *role;
+    pa_native_protocol *protocol;
 
     /* a pointer to audio_hal_plugin*/
     void                          *plugin_handle;

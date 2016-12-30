@@ -35,33 +35,51 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LIB_PLUGIN_DRIVER "libaudiohalplugin.so"
 
 PA_MODULE_AUTHOR("AGL Audio");
-PA_MODULE_DESCRIPTION("pulseaudio codec control module through libaudiohalplugin.so");
+PA_MODULE_DESCRIPTION("Codec Control Layer");
 PA_MODULE_VERSION(PACKAGE_VERSION);
 PA_MODULE_LOAD_ONCE(false);
 
-static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(pa_core *c, void *pad,
-                                                             struct cc_userdata *u,
-                                                             audio_hal_plugin_direction_type_t dir,
+/* Protocol extension commands */
+enum {
+    SUBCOMMAND_TEST,
+    SUBCOMMAND_SET_PP_VOLUME,
+    SUBCOMMAND_SET_PP_MUTE,
+    SUBCOMMAND_SET_PP_FADE,
+    SUBCOMMAND_SET_PP_BALANCE,
+    SUBCOMMAND_SET_PP_BMT,
+    SUBCOMMAND_SET_PP_EQ,
+    SUBCOMMAND_GET_PP_VOLUME,
+    SUBCOMMAND_GET_PP_FADE,
+    SUBCOMMAND_GET_PP_BALANCE,
+    SUBCOMMAND_GET_PP_BMT,
+    SUBCOMMAND_GET_PP_EQ,
+    SUBCOMMAND_GET_PP_EQ_SUBBANDS,
+    SUBCOMMAND_TUNNEL_CMD,
+};
+
+#define EXT_VERSION 1
+
+static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(audio_hal_plugin_direction_type_t dir,
                                                              const char *role) {
     audio_hal_plugin_usecase_type_t usecase;
 
     if (dir == AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK){
         if (role == NULL) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
-        } else if (!strcmp(role, "phone")) {
+        } else if (pa_streq(role, "phone")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
-        } else if (!strcmp(role, "video")) {
+        } else if (pa_streq(role, "video")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
-        } else if (!strcmp(role, "music")) {
+        } else if (pa_streq(role, "music")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
-        } else if (!strcmp(role, "event")) {
+        } else if (pa_streq(role, "event")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
-        } else if (!strcmp(role, "navi")) {
+        } else if (pa_streq(role, "navi")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DRIVER_SIDE_PLAYBACK;
-        } else if ((!strcmp(role, "hfp_downlink")) || (!strcmp(role, "hfp_uplink"))
-                  || (!strcmp(role, "hfp_wb_downlink")) || (!strcmp(role, "hfp_wb_uplink"))) {
+        } else if ((pa_streq(role, "hfp_downlink")) || (pa_streq(role, "hfp_uplink"))
+                  || (pa_streq(role, "hfp_wb_downlink")) || (pa_streq(role, "hfp_wb_uplink"))) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_HFP_VOICE_CALL;
-        } else if (!strcmp(role, "sdars_tuner_local_amp")) {
+        } else if (pa_streq(role, "sdars_tuner_local_amp")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
         } else {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_PLAYBACK;
@@ -69,16 +87,16 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_usecase(pa_core *c, void 
    } else {
         if (role == NULL) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
-        } else if (!strcmp(role, "phone")) {
+        } else if (pa_streq(role, "phone")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
-        } else if (!strcmp(role, "video")) {
+        } else if (pa_streq(role, "video")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
-        } else if (!strcmp(role, "music")) {
+        } else if (pa_streq(role, "music")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
-        } else if (!strcmp(role, "event")) {
+        } else if (pa_streq(role, "event")) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
-        } else if ((!strcmp(role, "hfp_downlink")) || (!strcmp(role, "hfp_uplink"))
-                  || (!strcmp(role, "hfp_wb_downlink")) || (!strcmp(role, "hfp_wb_uplink"))) {
+        } else if ((pa_streq(role, "hfp_downlink")) || (pa_streq(role, "hfp_uplink"))
+                  || (pa_streq(role, "hfp_wb_downlink")) || (pa_streq(role, "hfp_wb_uplink"))) {
             usecase = AUDIO_HAL_PLUGIN_USECASE_HFP_VOICE_CALL;
         }else {
             usecase = AUDIO_HAL_PLUGIN_USECASE_DEFAULT_CAPTURE;
@@ -131,6 +149,714 @@ static int audio_codec_disable(pa_core *c, void *pad, struct cc_userdata *u, aud
     return ret;
 }
 
+static int audio_codec_set_pp_mute(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                bool mute,
+                                                audio_channel_mask_t ch_mask) {
+    audio_hal_plugin_codec_set_pp_mute_t pp_mute;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_MUTE;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_mute.direction = dir;
+    pp_mute.usecase = usecase;
+    pp_mute.flag  = mute;
+    pp_mute.ch_mask = ch_mask;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_mute, sizeof(pp_mute));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_set_pp_volume(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                uint32_t gain,
+                                                audio_channel_mask_t ch_mask) {
+    audio_hal_plugin_codec_set_pp_vol_t pp_vol;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_VOLUME;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_vol.direction = dir;
+    pp_vol.usecase = usecase;
+    pp_vol.gain  = gain;
+    pp_vol.ch_mask = ch_mask;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_vol, sizeof(pp_vol));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_get_pp_volume(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_channel_mask_t ch_mask,
+                                                audio_hal_plugin_buint32_t *ret_gain) {
+    audio_hal_plugin_codec_get_pp_vol_t pp_vol;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_VOLUME;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_vol.direction = dir;
+    pp_vol.usecase = usecase;
+    pp_vol.ch_mask = ch_mask;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_vol, sizeof(pp_vol));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    memcpy(ret_gain, &pp_vol.ret_gain, sizeof(audio_hal_plugin_buint32_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_set_pp_fade(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                int32_t fade) {
+    audio_hal_plugin_codec_set_pp_fade_t pp_fade;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_FADE;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_fade.direction = dir;
+    pp_fade.usecase = usecase;
+    pp_fade.fade  = fade;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_fade, sizeof(pp_fade));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_get_pp_fade(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_channel_mask_t ch_mask,
+                                                audio_hal_plugin_bint32_t *ret_fade) {
+    audio_hal_plugin_codec_get_pp_fade_t pp_fade;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_FADE;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_fade.direction = dir;
+    pp_fade.usecase = usecase;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_fade, sizeof(pp_fade));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    memcpy(ret_fade, &pp_fade.ret_fade, sizeof(audio_hal_plugin_bint32_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_set_pp_balance(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                int32_t balance) {
+    audio_hal_plugin_codec_set_pp_balance_t pp_balance;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_BALANCE;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_balance.direction = dir;
+    pp_balance.usecase = usecase;
+    pp_balance.balance= balance;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_balance, sizeof(pp_balance));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_get_pp_balance(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_channel_mask_t ch_mask,
+                                                audio_hal_plugin_bint32_t *ret_balance) {
+    audio_hal_plugin_codec_get_pp_balance_t pp_balance;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_BALANCE;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_balance.direction = dir;
+    pp_balance.usecase = usecase;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_balance, sizeof(pp_balance));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    memcpy(ret_balance, &pp_balance.ret_balance, sizeof(audio_hal_plugin_bint32_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+
+static int audio_codec_set_pp_bmt(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_hal_plugin_codec_pp_filter_type_t filter_type,
+                                                bool enable,
+                                                int32_t value) {
+    audio_hal_plugin_codec_set_pp_bmt_t pp_bmt;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_BMT;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_bmt.direction = dir;
+    pp_bmt.usecase = usecase;
+    pp_bmt.enable_flag = enable;
+    pp_bmt.filter_type = filter_type;
+    pp_bmt.value = value;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_bmt, sizeof(pp_bmt));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+
+static int audio_codec_get_pp_bmt(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_hal_plugin_codec_pp_filter_type_t filter_type,
+                                                audio_hal_plugin_bint32_t *ret_value) {
+    audio_hal_plugin_codec_get_pp_bmt_t pp_bmt;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_BMT;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_bmt.direction = dir;
+    pp_bmt.usecase = usecase;
+    pp_bmt.filter_type = filter_type;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_bmt, sizeof(pp_bmt));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    memcpy(ret_value, &pp_bmt.ret_value, sizeof(audio_hal_plugin_bint32_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_set_pp_eq(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                bool enable,
+                                                int32_t preset_id,
+                                                uint32_t num_bands,
+                                                audio_hal_plugin_codec_pp_eq_subband_t *subband) {
+    audio_hal_plugin_codec_set_pp_eq_t pp_eq;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_SET_PP_EQ;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_eq.direction = dir;
+    pp_eq.usecase = usecase;
+    pp_eq.enable_flag = enable;
+    pp_eq.num_bands = num_bands;
+    pp_eq.preset_id = preset_id;
+    pp_eq.bands = subband;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq, sizeof(pp_eq));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_get_pp_eq(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                audio_hal_plugin_bint32_t *ret_value,
+                                                uint32_t *ret_num_bands) {
+    audio_hal_plugin_codec_get_pp_eq_t pp_eq;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_EQ;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_eq.direction = dir;
+    pp_eq.usecase = usecase;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq, sizeof(pp_eq));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    *ret_num_bands = pp_eq.ret_num_bands;
+    memcpy(ret_value, &pp_eq.ret_preset_id , sizeof(audio_hal_plugin_bint32_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_get_pp_eq_subbands(struct cc_userdata *u,
+                                                audio_hal_plugin_direction_type_t dir,
+                                                audio_hal_plugin_usecase_type_t usecase,
+                                                uint32_t num_bands,
+                                                audio_hal_plugin_pp_eq_subband_binfo_t *ret_bands) {
+    audio_hal_plugin_codec_get_pp_eq_subbands_t pp_eq_subbands;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_GET_PP_EQ_SUBBANDS;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    pp_eq_subbands.direction = dir;
+    pp_eq_subbands.usecase = usecase;
+    pp_eq_subbands.num_bands = num_bands;
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq_subbands, sizeof(pp_eq_subbands));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    memcpy(ret_bands, &pp_eq_subbands.ret_bands, num_bands * sizeof(audio_hal_plugin_pp_eq_subband_binfo_t));
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_pp_tunnel_cmd(struct cc_userdata *u,
+                                                uint8_t *input_data,
+                                                uint32_t input_size,
+                                                uint32_t expect_size,
+                                                uint8_t *ret_data,
+                                                uint32_t *ret_size) {
+    audio_hal_plugin_codec_tunnel_get_t tunnel_get_cmd;
+    audio_hal_plugin_msg_type_t msg = AUDIO_HAL_PLUGIN_MSG_CODEC_TUNNEL_CMD;
+    int ret = 0;
+
+    pa_log_debug("%s IN", __FUNCTION__);
+
+    tunnel_get_cmd.param_data = (int32_t *)input_data;
+    tunnel_get_cmd.param_size = input_size;
+    tunnel_get_cmd.size_to_get = expect_size;
+    tunnel_get_cmd.ret_data = (int32_t *)ret_data;
+
+    ret = u->audio_hal_plugin_send_msg(msg, (void*)&tunnel_get_cmd, sizeof(tunnel_get_cmd));
+    if (ret) {
+        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        return ret;
+    }
+
+    *ret_size = tunnel_get_cmd.ret_size;
+    pa_log_debug("%s OUT", __FUNCTION__);
+    return ret;
+}
+
+static int audio_codec_extension_cb(pa_native_protocol *p,
+                                                        pa_module *m,
+                                                        pa_native_connection *c,
+                                                        uint32_t tag,
+                                                        pa_tagstruct *t) {
+    struct cc_userdata *u;
+    uint32_t command;
+    pa_tagstruct *reply = NULL;
+    audio_hal_plugin_usecase_type_t usecase;
+    audio_hal_plugin_direction_type_t direction;
+
+    pa_assert(p);
+    pa_assert(m);
+    pa_assert(c);
+    pa_assert(t);
+
+    u = m->userdata;
+
+    if (pa_tagstruct_getu32(t, &command) < 0)
+        goto fail;
+    pa_log_debug("%s  cmd %d IN", __FUNCTION__, command);
+
+    reply = pa_tagstruct_new(NULL, 0);
+    pa_tagstruct_putu32(reply, PA_COMMAND_REPLY);
+    pa_tagstruct_putu32(reply, tag);
+
+    switch (command) {
+        case SUBCOMMAND_TEST: {
+            if (!pa_tagstruct_eof(t))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, EXT_VERSION);
+            break;
+        }
+        case SUBCOMMAND_SET_PP_VOLUME: {
+            const char *role;
+            uint8_t playback;
+            uint32_t gain;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu32(t, &gain) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_volume(u, direction, usecase, gain, 0))
+                goto fail;
+            break;
+        }
+        case SUBCOMMAND_SET_PP_MUTE: {
+            const char *role;
+            uint8_t playback;
+            uint8_t mute;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu8(t, &mute) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_mute(u, direction, usecase, mute, 0))
+                goto fail;
+            break;
+        }
+        case SUBCOMMAND_SET_PP_FADE: {
+            const char *role;
+            uint8_t playback;
+            uint32_t fade;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu32(t, &fade) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_fade(u, direction, usecase, (int32_t)fade))
+                goto fail;
+            break;
+        }
+        case SUBCOMMAND_SET_PP_BALANCE: {
+            const char *role;
+            uint8_t playback;
+            uint32_t balance;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu32(t, &balance) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_balance(u, direction, usecase, (int32_t)balance))
+                goto fail;
+            break;
+        }
+        case SUBCOMMAND_SET_PP_BMT: {
+            const char *role;
+            uint8_t playback;
+            uint8_t filter_type; /**< Requested filter type */
+            uint8_t enable_flag; /**< Enable flag. 0 - Disable, 1 - Enable */
+            uint32_t value; /**< Requested value to be set */
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu8(t, &filter_type) < 0) ||
+                (pa_tagstruct_getu8(t, &enable_flag) < 0) ||
+                (pa_tagstruct_getu32(t, &value) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_bmt(u, direction, usecase, filter_type, enable_flag, value))
+                goto fail;
+            break;
+        }
+        case SUBCOMMAND_SET_PP_EQ: {
+            const char *role;
+            uint8_t playback;
+            uint8_t enable_flag; /**< Enable flag. 0 - Disable, 1 - Enable */
+            uint32_t preset_id;
+            uint32_t num_bands;
+            uint32_t i;
+            audio_hal_plugin_codec_pp_eq_subband_t *band_array;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu8(t, &enable_flag) < 0) ||
+                (pa_tagstruct_getu32(t, &preset_id) < 0) ||
+                (pa_tagstruct_getu32(t, &num_bands) < 0))
+                goto fail;
+
+            band_array = pa_xnew0(audio_hal_plugin_codec_pp_eq_subband_t, num_bands);
+            for (i=0; i< num_bands; i++) {
+                    pa_tagstruct_getu32(t, &band_array[i].band_idx);
+                    pa_tagstruct_getu32(t, &band_array[i].center_freq);
+                    pa_tagstruct_getu32(t, &band_array[i].band_level);
+            }
+
+            if(!pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_set_pp_eq(u, direction, usecase, enable_flag, preset_id, num_bands, band_array))
+                goto fail;
+
+            pa_xfree(band_array);
+            break;
+        }
+
+        case SUBCOMMAND_GET_PP_VOLUME:
+        {
+            const char *role;
+            uint8_t playback;
+            audio_hal_plugin_buint32_t ret;
+
+            memset(&ret, 0, sizeof(audio_hal_plugin_buint32_t));
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_volume(u, direction, usecase, 0, &ret))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, ret.query_status_mask);
+            pa_tagstruct_putu32(reply, ret.value);
+            pa_tagstruct_putu32(reply, ret.min);
+            pa_tagstruct_putu32(reply, ret.max);
+            break;
+        }
+        case SUBCOMMAND_GET_PP_FADE:
+        {
+            const char *role;
+            uint8_t playback;
+            audio_hal_plugin_bint32_t ret;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_fade(u, direction, usecase, 0, &ret))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, ret.query_status_mask);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.value);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.min);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.max);
+            break;
+        } 
+        case SUBCOMMAND_GET_PP_BALANCE:
+        {
+            const char *role;
+            uint8_t playback;
+            audio_hal_plugin_bint32_t ret;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_balance(u, direction, usecase, 0, &ret))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, ret.query_status_mask);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.value);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.min);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.max);
+            break;
+        }
+        case SUBCOMMAND_GET_PP_BMT:
+        {
+            const char *role;
+            uint8_t playback;
+            uint8_t filter_type;
+            audio_hal_plugin_bint32_t ret;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu8(t, &filter_type) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_bmt(u, direction, usecase, filter_type, &ret))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, ret.query_status_mask);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.value);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.min);
+            pa_tagstruct_putu32(reply, (uint32_t)ret.max);
+            break;
+        }
+        case SUBCOMMAND_GET_PP_EQ:
+        {
+            const char *role;
+            uint8_t playback;
+            audio_hal_plugin_bint32_t ret_preset_id;
+            uint32_t ret_num_bands;
+
+            memset(&ret_preset_id, 0, sizeof(audio_hal_plugin_buint32_t));
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_eq(u, direction, usecase, &ret_preset_id, &ret_num_bands))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, ret_preset_id.query_status_mask);
+            pa_tagstruct_putu32(reply, (uint32_t)ret_preset_id.value);
+            pa_tagstruct_putu32(reply, (uint32_t)ret_preset_id.min);
+            pa_tagstruct_putu32(reply, (uint32_t)ret_preset_id.max);
+            pa_tagstruct_putu32(reply, (uint32_t)ret_num_bands);
+            break;
+        }
+        case SUBCOMMAND_GET_PP_EQ_SUBBANDS:
+        {
+            const char *role;
+            uint8_t playback;
+            uint32_t num_bands;
+            uint32_t i;
+            audio_hal_plugin_bint32_t ret;
+            audio_hal_plugin_pp_eq_subband_binfo_t *bands_info;
+
+            if ((pa_tagstruct_gets(t, &role) < 0) ||
+                (pa_tagstruct_getu8(t, &playback) < 0) ||
+                (pa_tagstruct_getu32(t, &num_bands) < 0) ||
+                !pa_tagstruct_eof(t))
+                goto fail;
+
+            bands_info = pa_xnew0(audio_hal_plugin_pp_eq_subband_binfo_t, num_bands);
+            direction = playback ? AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK : AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE;
+
+            usecase = audio_codec_get_usecase(direction, role);
+            if (audio_codec_get_pp_eq_subbands(u, direction, usecase, num_bands, bands_info))
+                goto fail;
+
+            for (i=0; i< num_bands; i++) {
+                pa_tagstruct_putu32(reply, bands_info[i].ret_center_freq.query_status_mask);
+                pa_tagstruct_putu32(reply, (uint32_t)bands_info[i].ret_center_freq.value);
+                pa_tagstruct_putu32(reply, (uint32_t)bands_info[i].ret_center_freq.min);
+                pa_tagstruct_putu32(reply, (uint32_t)bands_info[i].ret_center_freq.max);
+                pa_tagstruct_putu32(reply, bands_info[i].ret_band_level.query_status_mask);
+                pa_tagstruct_putu32(reply, bands_info[i].ret_band_level.value);
+                pa_tagstruct_putu32(reply, bands_info[i].ret_band_level.min);
+                pa_tagstruct_putu32(reply, bands_info[i].ret_band_level.max);
+            }
+            break;
+        }
+        case SUBCOMMAND_TUNNEL_CMD:
+        {
+            uint8_t *input_data;
+            uint32_t input_size;
+            uint32_t expected_size;
+            uint8_t *output_data;
+            uint32_t output_size;
+            uint32_t i;
+
+            if (pa_tagstruct_getu32(t, &input_size) < 0)
+                goto fail;
+
+            input_data = pa_xnew0(uint8_t, input_size);
+            for (i = 0; i < input_size; i++) {
+                pa_tagstruct_getu8(t, &input_data[i]);
+            }
+            pa_tagstruct_getu32(t, &expected_size);
+            output_data = pa_xnew0(uint8_t, expected_size);
+            if (audio_codec_pp_tunnel_cmd(u, input_data, input_size, expected_size, output_data, &output_size))
+                goto fail;
+
+            pa_tagstruct_putu32(reply, output_size);
+
+            if (output_size)
+                for (i=0; i<output_size; i++)
+                    pa_tagstruct_putu8(reply, output_data[i]);
+
+            pa_xfree(input_data);
+            pa_xfree(output_data);
+            break;
+        }
+
+        default:
+            goto fail;
+    }
+    pa_pstream_send_tagstruct(pa_native_connection_get_pstream(c), reply);
+    
+    pa_log_debug("%s cmd %dOUT", __FUNCTION__,command);
+    return 0;
+
+fail:
+    pa_log_debug("%s cmd %d failure", __FUNCTION__,command);
+    if (reply)
+        pa_tagstruct_free(reply);
+
+    return -1;
+}
+
 static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *sink_input, struct cc_userdata *u) {
     const char *role;
     uint8_t role_index =0;
@@ -145,7 +871,7 @@ static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
 
-    usecase = audio_codec_get_usecase(c, (void *)sink_input, u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
+    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
     pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
 
     /* dir 0 for playback*/
@@ -173,7 +899,7 @@ static pa_hook_result_t sink_input_unlink_hook_callback(pa_core *c, pa_sink_inpu
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
 
-    usecase = audio_codec_get_usecase(c, (void *)sink_input, u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
+    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, role);
     pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
 
     ret = audio_codec_disable(c, sink_input, u, AUDIO_HAL_PLUGIN_DIRECTION_PLAYBACK, usecase);
@@ -207,7 +933,7 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
         return ret;
 
-    usecase = audio_codec_get_usecase(c, (void *)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
+    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
     pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
 
     ret = audio_codec_enable(c, (void*)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, usecase);
@@ -241,7 +967,7 @@ static pa_hook_result_t source_output_unlink_hook_callback(pa_core *c, pa_source
     if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
         return ret;
 
-    usecase = audio_codec_get_usecase(c, (void *)source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
+    usecase = audio_codec_get_usecase(AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, role);
     pa_log_debug("%s usecase %d media role %s", __FUNCTION__, usecase, role);
 
     ret = audio_codec_disable(c, source_output, u, AUDIO_HAL_PLUGIN_DIRECTION_CAPTURE, usecase);
@@ -270,6 +996,9 @@ int pa__init(pa_module*m) {
     m->userdata = u = pa_xnew0(struct cc_userdata, 1);
     u->core = m->core;
     u->module = m;
+
+    u->protocol = pa_native_protocol_get(m->core);
+    pa_native_protocol_install_ext(u->protocol, m, audio_codec_extension_cb);
 
     /* hook start of sink input/source output to enable modifiers */
     /* A little bit later than module-role-cork */
