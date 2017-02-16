@@ -31,14 +31,18 @@ OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
 IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ***/
 
-#include <pulsecore/pulsecore-config.h>
-#include <pulsecore/macro.h>
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
+#include <pulsecore/socket-client.h>
 #include <pulsecore/module.h>
 #include <pulsecore/modargs.h>
-#include <pulsecore/log.h>
 #include <pulsecore/core-util.h>
 
 #include <stdio.h>
+#include <dlfcn.h>
+
 #include "module-acdb.h"
 
 PA_MODULE_AUTHOR("AGL audio");
@@ -258,7 +262,6 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
 
 int pa__init(pa_module* m)
 {
-    pa_modargs *ma = NULL;
     struct userdata *u;
     int ret_acdb_init;
 
@@ -317,8 +320,9 @@ void pa__done(pa_module* m)
     struct userdata *u;
 
     pa_assert(m);
+	u = m->userdata;
 
-    if(u = m->userdata){
+    if(u){
 
         if(u->modargs)
             pa_modargs_free(u->modargs);

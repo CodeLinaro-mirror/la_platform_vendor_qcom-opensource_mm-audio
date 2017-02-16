@@ -38,6 +38,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <pulse/xmalloc.h>
 #include <dlfcn.h>
 #include <pulsecore/protocol-native.h>
+#include <pulsecore/socket-client.h>
 #include <pulsecore/core-util.h>
 #include <pulsecore/tagstruct.h>
 #include <pulsecore/pstream.h>

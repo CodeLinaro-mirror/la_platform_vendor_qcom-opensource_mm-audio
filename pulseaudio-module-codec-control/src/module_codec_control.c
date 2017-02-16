@@ -129,7 +129,7 @@ static int audio_codec_enable(pa_core *c, void *pad, struct cc_userdata *u,
     codec_enable.num_chs = 2;
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&codec_enable, sizeof(codec_enable));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -149,7 +149,7 @@ static int audio_codec_disable(pa_core *c, void *pad, struct cc_userdata *u,
     codec_disable.direction = dir;
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&codec_disable, sizeof(codec_disable));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -214,7 +214,7 @@ static int audio_codec_inactivate_codec(struct cc_userdata *u,
                 pa_log_debug("%s [%s:%d:%d] active_cnt=%d", __FUNCTION__, role, usecase, dir, cp->active_cnt);
                 ret = audio_codec_disable(NULL, NULL, u, dir, usecase);
                 if (ret)
-                    return ret;
+                    goto end;
             } while (cp->active_cnt);
             tmp = pa_idxset_remove_by_index(u->codec_list, idx);
             if (tmp)
@@ -245,7 +245,7 @@ static int audio_codec_set_pp_mute(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_mute, sizeof(pp_mute));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -271,7 +271,7 @@ static int audio_codec_set_pp_volume(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_vol, sizeof(pp_vol));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -296,7 +296,7 @@ static int audio_codec_get_pp_volume(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_vol, sizeof(pp_vol));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -321,7 +321,7 @@ static int audio_codec_set_pp_fade(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_fade, sizeof(pp_fade));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -345,7 +345,7 @@ static int audio_codec_get_pp_fade(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_fade, sizeof(pp_fade));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -370,7 +370,7 @@ static int audio_codec_set_pp_balance(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_balance, sizeof(pp_balance));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -394,7 +394,7 @@ static int audio_codec_get_pp_balance(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_balance, sizeof(pp_balance));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -424,7 +424,7 @@ static int audio_codec_set_pp_bmt(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_bmt, sizeof(pp_bmt));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -450,7 +450,7 @@ static int audio_codec_get_pp_bmt(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_bmt, sizeof(pp_bmt));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -481,7 +481,7 @@ static int audio_codec_set_pp_eq(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq, sizeof(pp_eq));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -505,7 +505,7 @@ static int audio_codec_get_pp_eq(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq, sizeof(pp_eq));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -531,7 +531,7 @@ static int audio_codec_get_pp_eq_subbands(struct cc_userdata *u,
     pp_eq_subbands.num_bands = num_bands;
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&pp_eq_subbands, sizeof(pp_eq_subbands));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -559,7 +559,7 @@ static int audio_codec_pp_tunnel_cmd(struct cc_userdata *u,
 
     ret = u->audio_hal_plugin_send_msg(msg, (void*)&tunnel_get_cmd, sizeof(tunnel_get_cmd));
     if (ret) {
-        pa_log_error("%s return Failure! ret = %d", __FUNCTION__, __LINE__, ret);
+        pa_log_error("%s return Failure! %u: ret = %d", __FUNCTION__, __LINE__, ret);
         return ret;
     }
 
@@ -716,7 +716,7 @@ static int audio_codec_extension_cb(pa_native_protocol *p,
             for (i=0; i< num_bands; i++) {
                     pa_tagstruct_getu32(t, &band_array[i].band_idx);
                     pa_tagstruct_getu32(t, &band_array[i].center_freq);
-                    pa_tagstruct_getu32(t, &band_array[i].band_level);
+                    pa_tagstruct_getu32(t, (uint32_t *) &band_array[i].band_level);
             }
 
             if(!pa_tagstruct_eof(t))
@@ -859,7 +859,6 @@ static int audio_codec_extension_cb(pa_native_protocol *p,
             uint8_t playback;
             uint32_t num_bands;
             uint32_t i;
-            audio_hal_plugin_bint32_t ret;
             audio_hal_plugin_pp_eq_subband_binfo_t *bands_info;
 
             if ((pa_tagstruct_gets(t, &role) < 0) ||
@@ -1095,10 +1094,6 @@ static pa_hook_result_t source_state_changed_hook_callback(pa_core *c, pa_source
 
 int pa__init(pa_module*m) {
     struct cc_userdata *u;
-    const char *description;
-    char *fn = NULL;
-    bool namereg_fail = false;
-    void * ptemp = NULL;
     int32_t ret = 0;
 
     pa_log_info("Start Loading Codec Control module");

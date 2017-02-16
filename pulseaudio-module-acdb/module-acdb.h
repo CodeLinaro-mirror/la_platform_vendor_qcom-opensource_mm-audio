@@ -34,12 +34,6 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef fooacdbfoo
 #define fooacdbfoo
 
-#include <pulsecore/core.h>
-#include <pulsecore/module.h>
-#include <pulsecore/macro.h>
-
-#include <dlfcn.h>
-
 #define LIB_ACDB_LOADER "libacdbloader.so"
 
 #define ACDB_DEV_TYPE_OUT 1

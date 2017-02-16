@@ -40,7 +40,6 @@ extern "C" {
 #define ALOGE(...)      fprintf(stderr,__VA_ARGS__)
 #define ALOGV(...)      fprintf(stderr,__VA_ARGS__)
 #define ALOGD(...)      fprintf(stderr,__VA_ARGS__)
-#define LOGE(...)      fprintf(stderr,__VA_ARGS__)
 
 typedef int audio_channel_mask_t;
 #endif
