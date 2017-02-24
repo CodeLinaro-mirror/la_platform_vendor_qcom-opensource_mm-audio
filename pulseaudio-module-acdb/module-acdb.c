@@ -101,7 +101,7 @@ static usecase_type_t get_usecase_type_id(const char* role, int capability){
 
 }
 
-static int get_acdb_device_id(usecase_type_t usecase_id, int capability){
+static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t channel){
     int acdb_dev_id = 0;
 
     if (capability == ACDB_DEV_TYPE_OUT) {
@@ -137,6 +137,11 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability){
         /* capability == ACDB_DEV_TYPE_IN */
         switch(usecase_id){
             case PCM_CAPTURE:
+                if(channel == 4)
+                    acdb_dev_id = 46;
+                else
+                    acdb_dev_id = 11;
+                break;
             case HFP_UPLINK:
             case HFP_WB_UPLINK:
                 acdb_dev_id = 11;
@@ -171,9 +176,10 @@ static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *
 
     pa_log_info("%s: SINK_INPUT_PUT hook fired", __func__);
 
-    /* get sample rate */
+    /* get sample rate and channels */
     usecase.sample_rate = sink_input->sample_spec.rate;
-    pa_log_debug("%s: sample rate is (%d)", __func__, usecase.sample_rate);
+    usecase.channels = sink_input->channel_map.channels;
+    pa_log_debug("%s: sample rate is (%d), number of channel is (%d)", __func__, usecase.sample_rate, usecase.channels);
 
     /* get media role */
     role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
@@ -191,7 +197,7 @@ static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *
     pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
 
     /* get acdb id */
-    acdb_dev_id = get_acdb_device_id(usecase.type, capability);
+    acdb_dev_id = get_acdb_device_id(usecase.type, capability, usecase.channels);
     pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
 
     /* send payload to acdbloader */
@@ -211,9 +217,10 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
 
     pa_log_info("%s: SOURCE_OUTPUT_PUT hook fired", __func__);
 
-    /* get sample rate */
+    /* get sample rate and channels*/
     usecase.sample_rate = source_output->sample_spec.rate;
-    pa_log_debug("%s: sample rate is (%d)", __func__, usecase.sample_rate);
+    usecase.channels = source_output->channel_map.channels;
+    pa_log_debug("%s: sample rate is (%d), number of channel is (%d)", __func__, usecase.sample_rate, usecase.channels);
 
     /* get media role */
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
@@ -239,7 +246,7 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
 
     /* get acdb id */
-    acdb_dev_id = get_acdb_device_id(usecase.type, capability);
+    acdb_dev_id = get_acdb_device_id(usecase.type, capability, usecase.channels);
     pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
 
     /* send payload to acdbloader */

@@ -70,6 +70,7 @@ typedef enum {
 struct audio_usecase{
     usecase_type_t type;
     uint32_t sample_rate;
+    uint8_t channels;
 };
 
 #endif
