@@ -590,7 +590,7 @@ static int audio_codec_extension_cb(pa_native_protocol *p,
         goto fail;
     pa_log_debug("%s  cmd %d IN", __FUNCTION__, command);
 
-    reply = pa_tagstruct_new(NULL, 0);
+    reply = pa_tagstruct_new();
     pa_tagstruct_putu32(reply, PA_COMMAND_REPLY);
     pa_tagstruct_putu32(reply, tag);
 
