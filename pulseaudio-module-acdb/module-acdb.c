@@ -141,10 +141,10 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t
         /* capability == ACDB_DEV_TYPE_IN */
         switch(usecase_id){
             case PCM_CAPTURE:
-                if(channel == 4)
-                    acdb_dev_id = 46;
-                else
+                if(channel == 1)
                     acdb_dev_id = 11;
+                else
+                    acdb_dev_id = 46;
                 break;
             case HFP_UPLINK:
             case HFP_WB_UPLINK:
@@ -287,23 +287,30 @@ int pa__init(pa_module* m)
         pa_log_info("%s:DLOPEN successful for %s", __func__, LIB_ACDB_LOADER);
 
     u->acdb_init = (acdb_init_t)dlsym(u->acdb_handle, "acdb_loader_init_v2");
-    if(!u->acdb_init)
+    if(!u->acdb_init) {
         pa_log("%s:could not find the symbol acdb_loader_init from %s", __func__, LIB_ACDB_LOADER);
+        return 0;
+    }
 
     ret_acdb_init = u->acdb_init(NULL, NULL, 0);
-    if(ret_acdb_init)
+    if(ret_acdb_init) {
         pa_log("%s: Error initializing ACDB returned = %d",__func__, ret_acdb_init);
-        /* know issue: acdb_init fail because allocate_memory failed. */
+        return 0;
+    }
     else
         pa_log_info("%s:Initialize ACDB successful!", __func__);
 
     u->acdb_send_audio_cal = (acdb_send_audio_cal_t)dlsym(u->acdb_handle, "acdb_loader_send_audio_cal_v2");
-    if(!u->acdb_send_audio_cal)
+    if(!u->acdb_send_audio_cal) {
         pa_log("%s:could not find the symbol acdb_send_audio_cal from %s", __func__, LIB_ACDB_LOADER);
+        return 0;
+    }
 
     u->acdb_deallocate = (acdb_deallocate_t)dlsym(u->acdb_handle, "acdb_loader_deallocate_ACDB");
-    if(!u->acdb_deallocate)
+    if(!u->acdb_deallocate) {
         pa_log("%s:could not find the symbol acdb_loader_deallocate_ACDB from %s", __func__, LIB_ACDB_LOADER);
+        return 0;
+    }
 
     u->sink_input_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_PUT], PA_HOOK_EARLY, (pa_hook_cb_t) sink_input_put_hook_callback, u);
 
