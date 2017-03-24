@@ -1014,12 +1014,17 @@ static pa_hook_result_t sink_input_move_finish_hook_callback(pa_core *c, pa_sink
 }
 
 static pa_hook_result_t sink_state_changed_hook_callback(pa_core *c, pa_sink *sink, struct cc_userdata *u) {
-    const char *sink_role;
+    const char *dev_class, *sink_role;
     int ret = PA_HOOK_OK;
 
     pa_log_debug("%s IN", __FUNCTION__);
 
     if (sink->state != PA_SINK_SUSPENDED || pa_idxset_isempty(u->codec_list))
+        return ret;
+
+    /* Bypass null sinks with device.class "abstract" */
+    dev_class = pa_proplist_gets(sink->proplist, PA_PROP_DEVICE_CLASS);
+    if (!pa_streq(dev_class, "sound"))
         return ret;
 
     /* FIXME: The media role was set by agl-audio-plugin module a little bit earlier */
