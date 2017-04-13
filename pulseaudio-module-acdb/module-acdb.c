@@ -144,7 +144,7 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t
                 if(channel == 1)
                     acdb_dev_id = 11;
                 else
-                    acdb_dev_id = 46;
+                    acdb_dev_id = 47;
                 break;
             case HFP_UPLINK:
             case HFP_WB_UPLINK:
