@@ -1,7 +1,7 @@
 /***
 Module_codec_control.h -- Pulseaudio module codec control headerfiles.
 
-Copyright (c) 2016, The Linux Foundation. All rights reserved.
+Copyright (c) 2016-2017, The Linux Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -77,10 +77,27 @@ struct cc_userdata {
     struct pa_idxset *codec_list;
 };
 
-/* structure for the codec list */
+typedef enum {
+    AUDIO_PLAYBACK = 0,
+    AUDIO_CAPTURE
+}cc_stream_direction_t;
+
+typedef enum {
+    DEFAULT_PLAYBACK_PATH = 0,
+    DEFAULT_RECORD_PATH,
+    NAVIGATION_PATH,
+    HFP_DOWNLINK_PATH,
+    HFP_UPLINK_PATH,
+    A2DP_PATH,
+    SDARS_PATH,
+    MAX_PATH
+}cc_path_type_t;
+
+
 typedef struct {
-    audio_hal_plugin_direction_type_t dir;
-    audio_hal_plugin_usecase_type_t usecase;
-    uint32_t active_cnt;
-} cc_codec_t;
+    cc_stream_direction_t dir;
+    cc_path_type_t path;
+    const pa_object *object;
+}cc_path_desc_t;
+
 #endif
