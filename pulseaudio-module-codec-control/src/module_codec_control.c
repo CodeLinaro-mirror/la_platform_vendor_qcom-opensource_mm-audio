@@ -89,6 +89,8 @@ static cc_path_type_t audio_codec_get_path(cc_stream_direction_t dir,
             path = HFP_DOWNLINK_PATH;
         } else if (pa_streq(media_role, "sdars_tuner_local_amp")) {
             path = SDARS_PATH;
+        } else if (pa_streq(media_role, "icc_call")) {
+            path = ICC_CALL_PATH;
         } else {
             path = DEFAULT_PLAYBACK_PATH;
         }
@@ -108,6 +110,8 @@ static cc_path_type_t audio_codec_get_path(cc_stream_direction_t dir,
             path = HFP_UPLINK_PATH;
         } else if (pa_streq(media_role, "sdars_tuner_local_amp")) {
             path = SDARS_PATH;
+        } else if (pa_streq(media_role, "icc_call")) {
+            path = ICC_CALL_PATH;
         } else {
             path = DEFAULT_RECORD_PATH;
         }
@@ -146,6 +150,9 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_ext_usecase(cc_path_type_
                 break;
             case SDARS_PATH:
                 usecase =  AUDIO_HAL_PLUGIN_USECASE_SDARS_PLAYBACK;
+                break;
+            case ICC_CALL_PATH:
+                usecase = AUDIO_HAL_PLUGIN_USECASE_ICC;
                 break;
             default:
                 pa_log_error("%s no supported path", __FUNCTION__);
@@ -1162,6 +1169,8 @@ static int audio_codec_activate_once(struct cc_userdata *u)
     ret |= audio_codec_do_activate(u, dir, role, NULL);
     role = "hfp_wb_uplink";
     ret |= audio_codec_do_activate(u, dir, role, NULL);
+    //role = "icc_call";
+    //ret |= audio_codec_do_activate(u, dir, role, NULL);
     dir = AUDIO_CAPTURE;
     role = "sdars_tuner_local_amp";
     ret |= audio_codec_do_activate(u, dir, role, NULL);
@@ -1171,6 +1180,8 @@ static int audio_codec_activate_once(struct cc_userdata *u)
     ret |= audio_codec_do_activate(u, dir, role, NULL);
     role = "hfp_wb_uplink";
     ret |= audio_codec_do_activate(u, dir, role, NULL);
+    //role = "icc_call";
+    //ret |= audio_codec_do_activate(u, dir, role, NULL);
     return ret;
 }
 
