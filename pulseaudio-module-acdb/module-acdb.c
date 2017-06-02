@@ -3,7 +3,7 @@ Module_acdb.c -- Pulseaudio module acdb is a module
 belongs to pulseaudio, which could be loaded by pulseaudio.It used to
 send audio calibration data when audio usecase setup.
 
-Copyright (c) 2016, The Linux Foundation. All rights reserved.
+Copyright (c) 2016-2017, The Linux Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -43,7 +43,20 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdio.h>
 #include <dlfcn.h>
 
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <json-c/json.h>
+
 #include "module-acdb.h"
+
+#ifndef DEFAULT_CONFIG_DIR
+#define DEFAULT_CONFIG_DIR "/etc/pulse"
+#endif
+
+#ifndef DEFAULT_CONFIG_FILE
+#define DEFAULT_CONFIG_FILE "pulseaudio-acdb.cfg"
+#endif
 
 PA_MODULE_AUTHOR("AGL audio");
 PA_MODULE_DESCRIPTION("Load Audio Calibration Data When Audio Usecase Setup");
@@ -51,7 +64,9 @@ PA_MODULE_VERSION(PACKAGE_VERSION);
 PA_MODULE_LOAD_ONCE(false);
 
 static const char* const valid_modargs[] = {
-        NULL
+    "config_dir",
+    "config_file",
+    NULL
 };
 
 struct userdata{
@@ -64,16 +79,54 @@ struct userdata{
     acdb_init_t acdb_init;
     acdb_send_audio_cal_t acdb_send_audio_cal;
     acdb_deallocate_t acdb_deallocate;
+    bool config_file_flag;
+    acdb_groupmap *groupmap;
+    acdb_rolemap *rolemap;
 };
 
-static usecase_type_t get_usecase_type_id(const char* role, int capability){
+acdb_groupmap *acdb_groupmap_init(struct userdata *u)
+{
+    acdb_groupmap *gmap;
+
+    gmap = pa_xnew0 (acdb_groupmap, 1);
+    gmap->in = pa_hashmap_new (pa_idxset_string_hash_func, pa_idxset_string_compare_func);
+    gmap->out = pa_hashmap_new (pa_idxset_string_hash_func, pa_idxset_string_compare_func);
+
+    return gmap;
+}
+
+void acdb_config_deinit(struct userdata *u)
+{
+    acdb_groupmap *gmap;
+    acdb_group **rmap;
+    int i;
+
+    gmap = u->groupmap;
+    pa_hashmap_free (gmap->in);
+    pa_hashmap_free (gmap->out);
+
+    for (i = 0; i < MAX_CHANNEL; i++) {
+        if (rmap = u->rolemap->in[i])
+            pa_xfree (rmap);
+        if (rmap = u->rolemap->out[i])
+            pa_xfree (rmap);
+    }
+    pa_xfree (u->groupmap);
+    pa_xfree (u->rolemap);
+
+    u->groupmap = NULL;
+    u->rolemap = NULL;
+}
+
+
+usecase_type_t get_usecase_type_id(const char* role, int dir){
     usecase_type_t usecase_id;
 
     if (pa_streq(role, "music") || pa_streq(role, "event"))
         usecase_id = PCM_PLAYBACK;
     else if (pa_streq(role, "navi"))
         usecase_id = PCM_PLAYBACK_DRIVER_SIDE;
-    else if (pa_streq(role, "voice_rec"))
+    else if (pa_streq(role, "record"))
         usecase_id = PCM_CAPTURE;
     else if (pa_streq(role, "voice_call"))
         usecase_id = VOICE_CALL;
@@ -90,25 +143,207 @@ static usecase_type_t get_usecase_type_id(const char* role, int capability){
     else if (pa_streq(role, "sdars_tuner_local_amp"))
         usecase_id = SDARS_TUNER_LOCAL_AMP;
     else{
-        if (capability == ACDB_DEV_TYPE_OUT) {
+        if (dir == ACDB_DEV_TYPE_OUT) {
             pa_log_info("%s:Using default PLAYBACK usecase type.",__func__);
             usecase_id = PCM_PLAYBACK;
         }
         else {
-            /* capability == ACDB_DEV_TYPE_OUT */
+            /* dir == ACDB_DEV_TYPE_IN */
             pa_log_info("%s:Using default CAPTURE usecase type.",__func__);
             usecase_id = PCM_CAPTURE;
         }
     }
 
     return usecase_id;
-
 }
 
-static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t channel){
+acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, const char *dev_type, int id)
+{
+    acdb_groupmap *gmap;
+    acdb_group *group;
+
+    pa_assert (u);
+    pa_assert_se (gmap = u->groupmap);
+
+    group = pa_xnew0 (acdb_group, 1);
+    group->name = pa_xstrdup (name);
+    group->dir = pa_streq(dev_type, "OUT") ? ACDB_DEV_TYPE_OUT : ACDB_DEV_TYPE_IN;
+    group->dev_id = id;
+    if (pa_streq(dev_type, "OUT"))
+        pa_hashmap_put (gmap->out, group->name, group);
+    else
+        pa_hashmap_put (gmap->in, group->name, group);
+    pa_log_debug ("acdb group '%s' created, device type is '%d', id is '%d'.", group->name, group->dir, group->dev_id);
+}
+
+
+bool acdb_map_role_to_group (struct userdata *u, const char *role, const char *dev_type, uint8_t minch, uint8_t maxch, const char *name)
+{
+    usecase_type_t usecase_id;
+    int dir;
+    pa_hashmap *gmap;
+    acdb_group ***rmap;
+    acdb_group **chmap;
+    acdb_group *group;
+    uint8_t ch;
+
+    pa_assert (u);
+    pa_assert (u->rolemap);
+    pa_assert (u->groupmap);
+
+    if (pa_streq(dev_type, "OUT")) {
+        rmap = u->rolemap->out;
+        gmap = u->groupmap->out;
+    } else {
+        rmap = u->rolemap->in;
+        gmap = u->groupmap->in;
+    }
+
+    dir = pa_streq(dev_type, "OUT") ? ACDB_DEV_TYPE_OUT : ACDB_DEV_TYPE_IN;
+    usecase_id = get_usecase_type_id(role, dir);
+    group = pa_hashmap_get (gmap, name);
+
+    minch = minch < 1 ? 1 : minch;
+    maxch = maxch > MAX_CHANNEL ? MAX_CHANNEL : maxch;
+
+    for (ch = minch-1; ch < maxch; ch++) {
+        chmap = rmap[ch];
+        if (!chmap) {
+            chmap = pa_xnew0 (acdb_group *, USECASE_END);
+            rmap[ch] = chmap;
+        }
+
+        chmap[usecase_id] = group;
+
+    }
+    pa_log_debug ("Mapping role '%s' with channels [%d:%d] to acdb group '%s'.", role, minch, maxch, name);
+
+    return true;
+}
+
+
+bool acdb_config_file_parse (struct userdata *u, const char *path)
+{
+    bool result;
+    int fd;
+    struct stat filestat;
+    void *fmap;
+    struct json_object *fjson, *root, *sct, *elt, *tmp;
+    int len, i;
+
+    pa_assert (u);
+
+    if (!path) return false;
+
+    fd = open (path, O_RDONLY);
+    if (fd == -1) {
+        pa_log_info ("Could not find acdb configuration file '%s'.", path);
+        return false;
+    }
+    fstat (fd, &filestat);
+
+    fmap = mmap (NULL, filestat.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (fmap == MAP_FAILED) {
+        pa_log_info ("Could not map configuration file in memory.");
+        return false;
+    }
+
+    /* Start parsing JSON file */
+    fjson = json_tokener_parse (fmap);
+    json_object_object_get_ex (fjson, "config", &root);
+    if (!fjson || !root) goto parse_failed;
+
+    /* [groups] section */
+    json_object_object_get_ex (root, "groups", &sct);
+    if(!sct) goto parse_failed;
+    len = json_object_array_length (sct);
+    for (i=0; i<len; i++) {
+        const char *name, *dev_type;
+        int id;
+        elt = json_object_array_get_idx (sct, i);
+        json_object_object_get_ex (elt, "name", &tmp);
+        if(!tmp) goto parse_failed;
+        name = json_object_get_string (tmp);
+        json_object_object_get_ex (elt, "dev_type", &tmp);
+        if(!tmp) goto parse_failed;
+        dev_type = json_object_get_string (tmp);
+        json_object_object_get_ex (elt, "dev_id", &tmp);
+        if(!tmp) goto parse_failed;
+        id = json_object_get_int (tmp);
+        acdb_create_topology_group(u, name, dev_type, id);
+    }
+
+    /* [rolemap] section */
+    json_object_object_get_ex (root, "rolemap", &sct);
+    if(!sct) goto parse_failed;
+    len = json_object_array_length (sct);
+    for (i=0; i<len; i++) {
+        const char *media_role, *dev_type, *name;
+        uint8_t minch, maxch;
+        elt = json_object_array_get_idx (sct, i);
+        json_object_object_get_ex (elt, "media_role", &tmp);
+        if(!tmp) goto parse_failed;
+        media_role = json_object_get_string (tmp);
+        json_object_object_get_ex (elt, "dev_type", &tmp);
+        if(!tmp) goto parse_failed;
+        dev_type = json_object_get_string (tmp);
+        json_object_object_get_ex (elt, "channels", &tmp);
+        if(!tmp) goto parse_failed;
+        minch = json_object_get_int (json_object_array_get_idx (tmp, 0));
+        maxch = json_object_get_int (json_object_array_get_idx (tmp, 1));
+        json_object_object_get_ex (elt, "group", &tmp);
+        if(!tmp) goto parse_failed;
+        name = json_object_get_string (tmp);
+        acdb_map_role_to_group (u, media_role, dev_type, minch, maxch, name);
+    }
+
+    return true;
+
+parse_failed:
+    pa_log_info ("Parse configuration file failed.");
+    return false;
+}
+
+int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
+    int acdb_dev_id = 0;
+    pa_hashmap *gmap;
+    acdb_group ***rmap;
+    acdb_group **chmap;
+    acdb_group *group;
+
+    pa_assert (u);
+    pa_assert (u->rolemap);
+    pa_assert (u->groupmap);
+
+    if (dir == ACDB_DEV_TYPE_OUT) {
+        rmap = u->rolemap->out;
+        gmap = u->groupmap->out;
+    } else {
+        rmap = u->rolemap->in;
+        gmap = u->groupmap->in;
+    }
+
+    chmap = rmap[channel-1];
+    group = chmap[usecase_id];
+
+    if (group)
+        acdb_dev_id = group->dev_id;
+    else if ((dir == ACDB_DEV_TYPE_OUT)) {
+        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use default PLAYBACK acdb id!", usecase_id, dir, channel);
+        acdb_dev_id = chmap[PCM_PLAYBACK]->dev_id;
+    }
+    else {
+        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use default CAPTURE acdb id!", usecase_id, dir, channel);
+        acdb_dev_id = chmap[PCM_CAPTURE]->dev_id;
+    }
+
+    return acdb_dev_id;
+}
+
+int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
     int acdb_dev_id = 0;
 
-    if (capability == ACDB_DEV_TYPE_OUT) {
+    if (dir == ACDB_DEV_TYPE_OUT) {
         switch(usecase_id){
             case PCM_PLAYBACK:
             case SDARS_TUNER_LOCAL_AMP:
@@ -134,11 +369,11 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t
                 acdb_dev_id = 14;
                 break;
             default:
-                pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase_id);
-              }
+                pa_log("No acdb id supported for usecase type (%d).", usecase_id);
+        }
     }
     else {
-        /* capability == ACDB_DEV_TYPE_IN */
+    /* dir == ACDB_DEV_TYPE_IN */
         switch(usecase_id){
             case PCM_CAPTURE:
                 if(channel == 1)
@@ -163,50 +398,60 @@ static int get_acdb_device_id(usecase_type_t usecase_id, int capability, uint8_t
                 acdb_dev_id = 13;
                 break;
             default:
-                pa_log("%s: no acdb id supported for usecase type (%d)", __func__, usecase_id);
+                pa_log("No acdb id supported for usecase type (%d).", usecase_id);
         }
+    }
+    return acdb_dev_id;
+}
+
+
+int get_acdb_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
+    int acdb_dev_id = 0;
+
+    if(u->config_file_flag) {
+        pa_log_info ("Apply acdb configuration file.");
+        acdb_dev_id = get_config_device_id(u, usecase_id, dir, channel);
+    }
+    else {
+        pa_log_info ("Apply builtin default acdb id configuration.");
+        acdb_dev_id = get_builtin_device_id(u, usecase_id, dir, channel);
     }
 
     return acdb_dev_id;
 }
+
+
 
 static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *sink_input, struct userdata *udata){
     struct userdata *my_data = (struct userdata *)udata;
     int acdb_dev_id = 0;
     audio_usecase usecase;
     const char *role;
-    int capability = ACDB_DEV_TYPE_OUT;
+    int dir = ACDB_DEV_TYPE_OUT;
     int app_id = APP_ID_OUT;
 
-    pa_log_info("%s: SINK_INPUT_PUT hook fired", __func__);
+    pa_log_info("SINK_INPUT_PUT hook fired.");
 
-    /* get sample rate and channels */
     usecase.sample_rate = sink_input->sample_spec.rate;
     usecase.channels = sink_input->channel_map.channels;
-    pa_log_debug("%s: sample rate is (%d), number of channel is (%d)", __func__, usecase.sample_rate, usecase.channels);
+    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase.sample_rate, usecase.channels);
 
-    /* get media role */
     role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
     if(!role)
         role = "none";
-    pa_log_debug("%s: Media role is (%s)", __func__, role);
+    pa_log_debug("Media role is (%s)", role);
 
     if (pa_streq(role, "abstract")){
         pa_log_info("Got abstract role, skip it.");
         return PA_HOOK_OK;
     }
 
-    /* figure out usecase.type */
-    usecase.type = get_usecase_type_id(role, capability);
-    pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
-
-    /* get acdb id */
-    acdb_dev_id = get_acdb_device_id(usecase.type, capability, usecase.channels);
-    pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
+    usecase.type = get_usecase_type_id(role, dir);
+    acdb_dev_id = get_acdb_device_id(my_data, usecase.type, dir, usecase.channels);
 
     /* send payload to acdbloader */
-    pa_log_info("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, capability, app_id, usecase.sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase.type, acdb_dev_id);
+    my_data->acdb_send_audio_cal(acdb_dev_id, dir, app_id, usecase.sample_rate);
 
     return PA_HOOK_OK;
 }
@@ -216,21 +461,19 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     int acdb_dev_id = 0;
     audio_usecase usecase;
     const char *role;
-    int capability = ACDB_DEV_TYPE_IN;
+    int dir = ACDB_DEV_TYPE_IN;
     int app_id = APP_ID_IN;
 
-    pa_log_info("%s: SOURCE_OUTPUT_PUT hook fired", __func__);
+    pa_log_info("SOURCE_OUTPUT_PUT hook fired.");
 
-    /* get sample rate and channels*/
     usecase.sample_rate = source_output->sample_spec.rate;
     usecase.channels = source_output->channel_map.channels;
-    pa_log_debug("%s: sample rate is (%d), number of channel is (%d)", __func__, usecase.sample_rate, usecase.channels);
+    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase.sample_rate, usecase.channels);
 
-    /* get media role */
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
     if(!role)
         role = "none";
-    pa_log_debug("%s: Media role is (%s)", __func__, role);
+    pa_log_debug("Media role is (%s)", role);
 
     if (pa_streq(role,"abstract")){
         pa_log_info("Got abstract role, skip it.");
@@ -245,17 +488,12 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
         return PA_HOOK_OK;
     }
 
-    /* figure out usecase.type */
-    usecase.type = get_usecase_type_id(role, capability);
-    pa_log_debug("%s: usecase type is (%d)", __func__, usecase.type);
-
-    /* get acdb id */
-    acdb_dev_id = get_acdb_device_id(usecase.type, capability, usecase.channels);
-    pa_log_debug("%s: acdb id is (%d)", __func__, acdb_dev_id);
+    usecase.type = get_usecase_type_id(role, dir);
+    acdb_dev_id = get_acdb_device_id(my_data, usecase.type, dir, usecase.channels);
 
     /* send payload to acdbloader */
-    pa_log_info("%s: sending audio calibration for usecase type (%d), acdb_id is (%d)", __func__, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, capability, app_id, usecase.sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase.type, acdb_dev_id);
+    my_data->acdb_send_audio_cal(acdb_dev_id, dir, app_id, usecase.sample_rate);
 
     return PA_HOOK_OK;
 }
@@ -264,6 +502,9 @@ int pa__init(pa_module* m)
 {
     struct userdata *u;
     int ret_acdb_init;
+    const char      *cfgdir;
+    const char      *cfgfile;
+    char cfgpath[1024];
 
     pa_log_info("Initializing \"acdb\" module");
 
@@ -278,38 +519,48 @@ int pa__init(pa_module* m)
         goto fail;
     }
 
+    u->groupmap = acdb_groupmap_init(u);
+    u->rolemap = pa_xnew0(acdb_rolemap, 1);
+
+    cfgdir     = pa_modargs_get_value (u->modargs, "config_dir", DEFAULT_CONFIG_DIR);
+    cfgfile    = pa_modargs_get_value (u->modargs, "config_file", DEFAULT_CONFIG_FILE);
+
+    snprintf (cfgpath, sizeof(cfgpath), "%s/%s", cfgdir, cfgfile);
+    pa_log_debug ("acdb configuration file path : %s", cfgpath);
+    u->config_file_flag = acdb_config_file_parse(u, cfgpath);
+
     u->acdb_handle = dlopen(LIB_ACDB_LOADER,RTLD_NOW);
     if(u->acdb_handle ==NULL){
-        pa_log("%s:DLOPEN failed for %s, error is: %s", __func__, LIB_ACDB_LOADER, dlerror());
+        pa_log("DLOPEN failed for %s, error is: %s.", LIB_ACDB_LOADER, dlerror());
         goto fail;
     }
     else
-        pa_log_info("%s:DLOPEN successful for %s", __func__, LIB_ACDB_LOADER);
+        pa_log_info("DLOPEN successful for %s.", LIB_ACDB_LOADER);
 
     u->acdb_init = (acdb_init_t)dlsym(u->acdb_handle, "acdb_loader_init_v2");
     if(!u->acdb_init) {
-        pa_log("%s:could not find the symbol acdb_loader_init from %s", __func__, LIB_ACDB_LOADER);
-        return 0;
+        pa_log("Could not find the symbol acdb_loader_init from %s.", LIB_ACDB_LOADER);
+        goto fail;
     }
 
     ret_acdb_init = u->acdb_init(NULL, NULL, 0);
     if(ret_acdb_init) {
-        pa_log("%s: Error initializing ACDB returned = %d",__func__, ret_acdb_init);
-        return 0;
+        pa_log("Error initializing ACDB returned = %d.", ret_acdb_init);
+        goto fail;
     }
     else
-        pa_log_info("%s:Initialize ACDB successful!", __func__);
+        pa_log_info("Initialize ACDB successful!");
 
     u->acdb_send_audio_cal = (acdb_send_audio_cal_t)dlsym(u->acdb_handle, "acdb_loader_send_audio_cal_v2");
     if(!u->acdb_send_audio_cal) {
-        pa_log("%s:could not find the symbol acdb_send_audio_cal from %s", __func__, LIB_ACDB_LOADER);
-        return 0;
+        pa_log("Could not find the symbol acdb_send_audio_cal from %s.", LIB_ACDB_LOADER);
+        goto fail;;
     }
 
     u->acdb_deallocate = (acdb_deallocate_t)dlsym(u->acdb_handle, "acdb_loader_deallocate_ACDB");
     if(!u->acdb_deallocate) {
-        pa_log("%s:could not find the symbol acdb_loader_deallocate_ACDB from %s", __func__, LIB_ACDB_LOADER);
-        return 0;
+        pa_log("Could not find the symbol acdb_loader_deallocate_ACDB from %s.", LIB_ACDB_LOADER);
+        goto fail;
     }
 
     u->sink_input_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_PUT], PA_HOOK_EARLY, (pa_hook_cb_t) sink_input_put_hook_callback, u);
@@ -327,7 +578,7 @@ void pa__done(pa_module* m)
     struct userdata *u;
 
     pa_assert(m);
-	u = m->userdata;
+    u = m->userdata;
 
     if(u){
 
@@ -341,14 +592,17 @@ void pa__done(pa_module* m)
             pa_hook_slot_free(u->source_output_put_hook_slot);
 
         if(u->acdb_deallocate) {
-            pa_log_info("%s:deallocating for ACDB ...", __func__);
+            pa_log_info("Deallocating for ACDB ...");
             u->acdb_deallocate();
-	}
+        }
 
         if(u->acdb_handle){
             dlclose(u->acdb_handle);
-            pa_log_info("%s:DLCLOSE successful for %s", __func__, LIB_ACDB_LOADER);
+            pa_log_info("DLCLOSE successful for %s.", LIB_ACDB_LOADER);
         }
+
+        if (u->groupmap || u->rolemap)
+            acdb_config_deinit(u);
     }
 
     pa_xfree(u);

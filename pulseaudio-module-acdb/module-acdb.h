@@ -3,7 +3,7 @@ Module_acdb.h -- Pulseaudio module acdb is a module
 belongs to pulseaudio, which could be loaded by pulseaudio.It used to
 send audio calibration data when audio usecase setup.
 
-Copyright (c) 2016, The Linux Foundation. All rights reserved.
+Copyright (c) 2016-2017, The Linux Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -42,11 +42,31 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define APP_ID_OUT 0x11130 /* Rx_Path */
 #define APP_ID_IN  0x11132 /* Tx_Path */
 
+#define MAX_CHANNEL 6
+
 typedef int  (*acdb_init_t)(const char *, char *, int);
-typedef void (*acdb_send_audio_cal_t)(int, int, int , int);
+typedef void (*acdb_send_audio_cal_t)(int, int, int, int);
 typedef void (*acdb_deallocate_t)();
 
 typedef struct audio_usecase audio_usecase;
+
+typedef struct {
+    char *name;
+    int dir;
+    int dev_id;
+    uint8_t minchannel;
+    uint8_t maxchannel;
+} acdb_group;
+
+typedef struct {
+    pa_hashmap *in;
+    pa_hashmap *out;
+}acdb_groupmap;
+
+typedef struct {
+    acdb_group **in[MAX_CHANNEL];
+    acdb_group **out[MAX_CHANNEL];
+}acdb_rolemap;
 
 typedef enum {
     PCM_PLAYBACK,
@@ -59,6 +79,7 @@ typedef enum {
     HFP_WB_DOWNLINK,
     ICC_CALL,
     SDARS_TUNER_LOCAL_AMP,
+    USECASE_END,
 } usecase_type_t;
 
 struct audio_usecase{
