@@ -95,6 +95,20 @@ acdb_groupmap *acdb_groupmap_init(struct userdata *u)
     return gmap;
 }
 
+acdb_rolemap *acdb_rolemap_init(struct userdata *u)
+{
+    acdb_rolemap *rmap;
+    int i;
+
+    rmap = pa_xnew0(acdb_rolemap, 1);
+    for (i = 0; i < MAX_CHANNEL; i++) {
+        rmap->in[i] = NULL;
+        rmap->out[i] = NULL;
+    }
+
+    return rmap;
+}
+
 void acdb_config_deinit(struct userdata *u)
 {
     acdb_groupmap *gmap;
@@ -304,42 +318,6 @@ parse_failed:
     return false;
 }
 
-int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
-    int acdb_dev_id = 0;
-    pa_hashmap *gmap;
-    acdb_group ***rmap;
-    acdb_group **chmap;
-    acdb_group *group;
-
-    pa_assert (u);
-    pa_assert (u->rolemap);
-    pa_assert (u->groupmap);
-
-    if (dir == ACDB_DEV_TYPE_OUT) {
-        rmap = u->rolemap->out;
-        gmap = u->groupmap->out;
-    } else {
-        rmap = u->rolemap->in;
-        gmap = u->groupmap->in;
-    }
-
-    chmap = rmap[channel-1];
-    group = chmap[usecase_id];
-
-    if (group)
-        acdb_dev_id = group->dev_id;
-    else if ((dir == ACDB_DEV_TYPE_OUT)) {
-        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use default PLAYBACK acdb id!", usecase_id, dir, channel);
-        acdb_dev_id = chmap[PCM_PLAYBACK]->dev_id;
-    }
-    else {
-        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use default CAPTURE acdb id!", usecase_id, dir, channel);
-        acdb_dev_id = chmap[PCM_CAPTURE]->dev_id;
-    }
-
-    return acdb_dev_id;
-}
-
 int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
     int acdb_dev_id = 0;
 
@@ -404,6 +382,38 @@ int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir
     return acdb_dev_id;
 }
 
+int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
+    int acdb_dev_id = 0;
+    pa_hashmap *gmap;
+    acdb_group ***rmap;
+    acdb_group **chmap;
+    acdb_group *group = NULL;
+
+    pa_assert (u);
+    pa_assert (u->rolemap);
+    pa_assert (u->groupmap);
+
+    if (dir == ACDB_DEV_TYPE_OUT) {
+        rmap = u->rolemap->out;
+        gmap = u->groupmap->out;
+    } else {
+        rmap = u->rolemap->in;
+        gmap = u->groupmap->in;
+    }
+
+    chmap = rmap[channel-1];
+	if (chmap)
+		group = chmap[usecase_id];
+
+    if (group)
+        acdb_dev_id = group->dev_id;
+    else {
+        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use builtin acdb id!", usecase_id, dir, channel);
+        acdb_dev_id = get_builtin_device_id(u, usecase_id, dir, channel);
+    }
+
+    return acdb_dev_id;
+}
 
 int get_acdb_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
     int acdb_dev_id = 0;
@@ -520,7 +530,7 @@ int pa__init(pa_module* m)
     }
 
     u->groupmap = acdb_groupmap_init(u);
-    u->rolemap = pa_xnew0(acdb_rolemap, 1);
+    u->rolemap = acdb_rolemap_init(u);
 
     cfgdir     = pa_modargs_get_value (u->modargs, "config_dir", DEFAULT_CONFIG_DIR);
     cfgfile    = pa_modargs_get_value (u->modargs, "config_file", DEFAULT_CONFIG_FILE);
