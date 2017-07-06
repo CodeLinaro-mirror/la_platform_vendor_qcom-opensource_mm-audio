@@ -90,6 +90,7 @@ typedef enum {
     HFP_UPLINK_PATH,
     A2DP_PATH,
     SDARS_PATH,
+    ICC_CALL_PATH,
     MAX_PATH
 }cc_path_type_t;
 
