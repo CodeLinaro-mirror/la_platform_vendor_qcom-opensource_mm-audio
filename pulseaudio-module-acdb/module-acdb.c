@@ -373,7 +373,7 @@ int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir
                 acdb_dev_id = 95;
                 break;
             case ICC_CALL:
-                acdb_dev_id = 13;
+                acdb_dev_id = 46;
                 break;
             default:
                 pa_log("No acdb id supported for usecase type (%d).", usecase_id);
