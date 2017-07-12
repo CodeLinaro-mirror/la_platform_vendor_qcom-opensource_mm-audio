@@ -152,10 +152,22 @@ usecase_type_t get_usecase_type_id(const char* role, int dir){
         usecase_id = HFP_WB_UPLINK;
     else if (pa_streq(role, "hfp_wb_downlink"))
         usecase_id = HFP_WB_DOWNLINK;
+    else if (pa_streq(role, "hfp_uplink_non_ecns"))
+        usecase_id = HFP_UPLINK_NON_ECNS;
+    else if (pa_streq(role, "hfp_downlink_non_ecns"))
+        usecase_id = HFP_DOWNLINK_NON_ECNS;
+    else if (pa_streq(role, "hfp_wb_uplink_non_ecns"))
+        usecase_id = HFP_WB_UPLINK_NON_ECNS;
+    else if (pa_streq(role, "hfp_wb_downlink_non_ecns"))
+        usecase_id = HFP_WB_DOWNLINK_NON_ECNS;
     else if (pa_streq(role, "icc_call"))
         usecase_id = ICC_CALL;
     else if (pa_streq(role, "sdars_tuner_local_amp"))
         usecase_id = SDARS_TUNER_LOCAL_AMP;
+    else if (pa_streq(role, "a2dp_sink_hostless_pri"))
+        usecase_id = A2DP_SINK_HOSTLESS_PRI;
+    else if (pa_streq(role, "a2dp_source_pri"))
+        usecase_id = A2DP_SINK_HOSTLESS_PRI;
     else{
         if (dir == ACDB_DEV_TYPE_OUT) {
             pa_log_info("%s:Using default PLAYBACK usecase type.",__func__);
@@ -325,16 +337,22 @@ int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir
         switch(usecase_id){
             case PCM_PLAYBACK:
             case SDARS_TUNER_LOCAL_AMP:
+            case A2DP_SINK_HOSTLESS_PRI:
+            case A2DP_SOURCE_PRI:
                 acdb_dev_id = 41;
                 break;
             case HFP_UPLINK:
+            case HFP_UPLINK_NON_ECNS:
                 acdb_dev_id = 21;
                 break;
             case HFP_DOWNLINK:
             case HFP_WB_DOWNLINK:
+            case HFP_DOWNLINK_NON_ECNS:
+            case HFP_WB_DOWNLINK_NON_ECNS:
                 acdb_dev_id = 15;
                 break;
             case HFP_WB_UPLINK:
+            case HFP_WB_UPLINK_NON_ECNS:
                 acdb_dev_id = 39;
                 break;
             case VOICE_CALL:
@@ -363,10 +381,19 @@ int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir
             case HFP_WB_UPLINK:
                 acdb_dev_id = 11;
                 break;
+            case HFP_UPLINK_NON_ECNS:
+            case HFP_WB_UPLINK_NON_ECNS:
+                if (channel == 1)
+                    acdb_dev_id = 48;
+                if (channel == 2)
+                    acdb_dev_id = 80;
+                break;
             case HFP_DOWNLINK:
+            case HFP_DOWNLINK_NON_ECNS:
                 acdb_dev_id = 20;
                 break;
             case HFP_WB_DOWNLINK:
+            case HFP_WB_DOWNLINK_NON_ECNS:
                 acdb_dev_id = 38;
                 break;
             case VOICE_CALL:
@@ -490,11 +517,12 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
         return PA_HOOK_OK;
     }
 
-    /* The capture path for the SDARS tuner does not require calibration since
+    /* The capture path for some hostless usecase  does not require calibration since
      * there will be no PP blocks used in the DSP.
      */
-    if (pa_streq(role,"sdars_tuner_local_amp")){
-        pa_log_info("Got sdars_tuner_local_amp role, skip it.");
+    if (pa_streq(role,"sdars_tuner_local_amp")||
+             pa_streq(role,"a2dp_sink_hostless_pri")){
+        pa_log_info("Got %s role, skip it.", role);
         return PA_HOOK_OK;
     }
 
