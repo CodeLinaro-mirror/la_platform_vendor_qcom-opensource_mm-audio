@@ -168,6 +168,8 @@ usecase_type_t get_usecase_type_id(const char* role, int dir){
         usecase_id = A2DP_SINK_HOSTLESS_PRI;
     else if (pa_streq(role, "a2dp_source_pri"))
         usecase_id = A2DP_SINK_HOSTLESS_PRI;
+    else if (pa_streq(role, "voice_ecns"))
+        usecase_id = PCM_CAPTURE_MCECNS;
     else{
         if (dir == ACDB_DEV_TYPE_OUT) {
             pa_log_info("%s:Using default PLAYBACK usecase type.",__func__);
@@ -402,6 +404,9 @@ int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir
             case ICC_CALL:
                 acdb_dev_id = 46;
                 break;
+            case PCM_CAPTURE_MCECNS:
+                acdb_dev_id = 12;
+                break;
             default:
                 pa_log("No acdb id supported for usecase type (%d).", usecase_id);
         }
@@ -524,6 +529,12 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
              pa_streq(role,"a2dp_sink_hostless_pri")){
         pa_log_info("Got %s role, skip it.", role);
         return PA_HOOK_OK;
+    }
+
+    if (pa_streq(role,"voice_ecns")){
+       acdb_dev_id = 100;
+       pa_log_info("%s: sending audio calibration for voice_ecns_ref, acdb_id is (%d)", __func__, acdb_dev_id);
+       my_data->acdb_send_audio_cal(acdb_dev_id, dir, app_id, usecase.sample_rate);
     }
 
     usecase.type = get_usecase_type_id(role, dir);

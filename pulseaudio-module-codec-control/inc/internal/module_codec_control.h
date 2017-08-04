@@ -91,6 +91,8 @@ typedef enum {
     A2DP_PATH,
     SDARS_PATH,
     ICC_CALL_PATH,
+    VOICE_ECNS_PATH,
+    VOICE_ECNS_REF_PATH,
     MAX_PATH
 }cc_path_type_t;
 

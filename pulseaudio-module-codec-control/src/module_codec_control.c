@@ -112,6 +112,10 @@ static cc_path_type_t audio_codec_get_path(cc_stream_direction_t dir,
             path = SDARS_PATH;
         } else if (pa_streq(media_role, "icc_call")) {
             path = ICC_CALL_PATH;
+        } else if (pa_streq(media_role, "voice_ecns")){
+            path = VOICE_ECNS_PATH;
+		} else if (pa_streq(media_role, "voice_ecns_ref")){
+            path = VOICE_ECNS_REF_PATH;
         } else {
             path = DEFAULT_RECORD_PATH;
         }
@@ -153,6 +157,12 @@ static audio_hal_plugin_usecase_type_t audio_codec_get_ext_usecase(cc_path_type_
                 break;
             case ICC_CALL_PATH:
                 usecase = AUDIO_HAL_PLUGIN_USECASE_ICC;
+                break;
+            case VOICE_ECNS_PATH:
+                usecase = AUDIO_HAL_PLUGIN_USECASE_EC_CAPTURE;
+                break;
+            case VOICE_ECNS_REF_PATH:
+                usecase = AUDIO_HAL_PLUGIN_USECASE_EC_REF_CAPTURE;
                 break;
             default:
                 pa_log_error("%s no supported path", __FUNCTION__);
@@ -1060,6 +1070,7 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
 
     /* get media role */
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
+	pa_log_info("%s:role=%s\n",__FUNCTION__,role);
     if ((role != NULL) && !strcmp(role, "abstract"))
         return ret;
 
@@ -1069,7 +1080,12 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
      */
     if ((role != NULL) && !strcmp(role, "sdars_tuner_local_amp"))
         return ret;
-
+    if ((role != NULL) && pa_streq(role, "voice_ecns")){
+        ret = audio_codec_do_activate(u, AUDIO_CAPTURE, "voice_ecns_ref", PA_OBJECT(source_output->source));
+        pa_log_debug("EC_REF_CAPTURE activated:%d\n",ret);
+        if (ret)
+            pa_log_error("EC_REF_CAPTURE activation ERROR:%d\n",ret);
+    }
     /* Stream capture began, enable the codec */
     ret = audio_codec_do_activate(u, AUDIO_CAPTURE, role, PA_OBJECT(source_output->source));
     if (ret < 0) {
@@ -1144,7 +1160,15 @@ static pa_hook_result_t device_state_changed_hook_callback(pa_core *c, pa_object
         }
         pa_log_info("Source is suspended and no stream on it, disable the codec.");
         role = pa_proplist_gets(s->proplist, PA_PROP_MEDIA_ROLE);
+
+        if ((role != NULL) && pa_streq(role, "voice_ecns")){
+            ret = audio_codec_do_inactivate(u, o, AUDIO_CAPTURE, "voice_ecns_ref");
+            pa_log_debug("EC_REF_CAPTURE inactivated:%d\n",ret);
+            if (ret)
+                pa_log_error("EC_REF_CAPTURE inactivation ERROR:%d\n",ret);
+        }
         ret = audio_codec_do_inactivate(u, o, AUDIO_CAPTURE, role);
+
     }
 
     pa_log_debug("%s end successfully", __FUNCTION__);

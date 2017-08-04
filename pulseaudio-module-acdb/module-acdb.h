@@ -85,6 +85,7 @@ typedef enum {
     SDARS_TUNER_LOCAL_AMP,
     A2DP_SINK_HOSTLESS_PRI,
     A2DP_SOURCE_PRI,
+    PCM_CAPTURE_MCECNS,
     USECASE_END,
 } usecase_type_t;
 
