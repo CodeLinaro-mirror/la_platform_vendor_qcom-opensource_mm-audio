@@ -1293,10 +1293,15 @@ void pa__done(pa_module*m) {
         pa_idxset_free(u->codec_list, pa_xfree);
 
     if (u->audio_hal_plugin_deinit) {
-    ret = u->audio_hal_plugin_deinit();
+        ret = u->audio_hal_plugin_deinit();
         if (ret) {
             pa_log_error("audio_hal_plugin_deinit failed with ret = %d", ret);
         }
+    }
+
+    if (u->protocol) {
+        pa_native_protocol_remove_ext(u->protocol, m);
+        pa_native_protocol_unref(u->protocol);
     }
 
     if(u->plugin_handle != NULL)
