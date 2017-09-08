@@ -183,7 +183,7 @@ usecase_type_t get_usecase_type_id(const char* role, int dir){
     return usecase_id;
 }
 
-acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, const char *dev_type, int id)
+acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, const char *dev_type, uint32_t rate, int id)
 {
     acdb_groupmap *gmap;
     acdb_group *group;
@@ -194,12 +194,13 @@ acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, co
     group = pa_xnew0 (acdb_group, 1);
     group->name = pa_xstrdup (name);
     group->dir = pa_streq(dev_type, "OUT") ? ACDB_DEV_TYPE_OUT : ACDB_DEV_TYPE_IN;
+    group->rate = rate;
     group->dev_id = id;
     if (pa_streq(dev_type, "OUT"))
         pa_hashmap_put (gmap->out, group->name, group);
     else
         pa_hashmap_put (gmap->in, group->name, group);
-    pa_log_debug ("acdb group '%s' created, device type is '%d', id is '%d'.", group->name, group->dir, group->dev_id);
+    pa_log_debug ("acdb group '%s' created, device type is '%d', rate is %d, id is '%d'.", group->name, group->dir, group->rate, group->dev_id);
 }
 
 
@@ -285,6 +286,7 @@ bool acdb_config_file_parse (struct userdata *u, const char *path)
     len = json_object_array_length (sct);
     for (i=0; i<len; i++) {
         const char *name, *dev_type;
+        uint32_t rate;
         int id;
         elt = json_object_array_get_idx (sct, i);
         json_object_object_get_ex (elt, "name", &tmp);
@@ -293,10 +295,13 @@ bool acdb_config_file_parse (struct userdata *u, const char *path)
         json_object_object_get_ex (elt, "dev_type", &tmp);
         if(!tmp) goto parse_failed;
         dev_type = json_object_get_string (tmp);
+        json_object_object_get_ex (elt, "rate", &tmp);
+        if(!tmp) goto parse_failed;
+        rate = json_object_get_int (tmp);
         json_object_object_get_ex (elt, "dev_id", &tmp);
         if(!tmp) goto parse_failed;
         id = json_object_get_int (tmp);
-        acdb_create_topology_group(u, name, dev_type, id);
+        acdb_create_topology_group(u, name, dev_type, rate, id);
     }
 
     /* [rolemap] section */
@@ -330,87 +335,95 @@ parse_failed:
     return false;
 }
 
-int get_builtin_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
-    int acdb_dev_id = 0;
+int get_builtin_device_id(struct userdata *u, audio_usecase *usecase){
+    int ret = 0;
 
-    if (dir == ACDB_DEV_TYPE_OUT) {
-        switch(usecase_id){
+    if (usecase->dir == ACDB_DEV_TYPE_OUT) {
+        switch(usecase->type){
             case PCM_PLAYBACK:
             case SDARS_TUNER_LOCAL_AMP:
             case A2DP_SINK_HOSTLESS_PRI:
             case A2DP_SOURCE_PRI:
-                acdb_dev_id = 41;
+                usecase->acdb_dev_id = 41;
+                usecase->sample_rate = 48000;
                 break;
             case HFP_UPLINK:
             case HFP_UPLINK_NON_ECNS:
-                acdb_dev_id = 21;
+                usecase->acdb_dev_id = 21;
+                usecase->sample_rate = 8000;
                 break;
             case HFP_DOWNLINK:
             case HFP_WB_DOWNLINK:
             case HFP_DOWNLINK_NON_ECNS:
             case HFP_WB_DOWNLINK_NON_ECNS:
-                acdb_dev_id = 15;
+                usecase->acdb_dev_id = 15;
+                usecase->sample_rate = 48000;
                 break;
             case HFP_WB_UPLINK:
             case HFP_WB_UPLINK_NON_ECNS:
-                acdb_dev_id = 39;
-                break;
-            case VOICE_CALL:
-                acdb_dev_id = 94;
+                usecase->acdb_dev_id = 39;
+                usecase->sample_rate = 16000;
                 break;
             case ICC_CALL:
-                acdb_dev_id = 16;
+                usecase->acdb_dev_id = 16;
+                usecase->sample_rate = 48000;
                 break;
             case PCM_PLAYBACK_DRIVER_SIDE:
-                acdb_dev_id = 14;
+                usecase->acdb_dev_id = 14;
+                usecase->sample_rate = 48000;
                 break;
             default:
-                pa_log("No acdb id supported for usecase type (%d).", usecase_id);
+                ret = -1;
+                pa_log("No acdb id supported for usecase type (%d).", usecase->type);
         }
     }
     else {
-    /* dir == ACDB_DEV_TYPE_IN */
-        switch(usecase_id){
+    /* usecase->dir == ACDB_DEV_TYPE_IN */
+        switch(usecase->type){
             case PCM_CAPTURE:
-                if(channel == 1)
-                    acdb_dev_id = 11;
+                if(usecase->channels == 1)
+                    usecase->acdb_dev_id = 11;
                 else
-                    acdb_dev_id = 47;
+                    usecase->acdb_dev_id = 47;
+                usecase->sample_rate = 48000;
                 break;
             case HFP_UPLINK:
             case HFP_WB_UPLINK:
-                acdb_dev_id = 11;
+                usecase->acdb_dev_id = 11;
+                usecase->sample_rate = 16000;
                 break;
             case HFP_UPLINK_NON_ECNS:
             case HFP_WB_UPLINK_NON_ECNS:
-                if (channel == 1)
-                    acdb_dev_id = 48;
-                if (channel == 2)
-                    acdb_dev_id = 80;
+                if (usecase->channels == 1)
+                    usecase->acdb_dev_id = 48;
+                if (usecase->channels == 2)
+                    usecase->acdb_dev_id = 80;
+                usecase->sample_rate = 16000;
                 break;
             case HFP_DOWNLINK:
             case HFP_DOWNLINK_NON_ECNS:
-                acdb_dev_id = 20;
+                usecase->acdb_dev_id = 20;
+                usecase->sample_rate = 8000;
                 break;
             case HFP_WB_DOWNLINK:
             case HFP_WB_DOWNLINK_NON_ECNS:
-                acdb_dev_id = 38;
-                break;
-            case VOICE_CALL:
-                acdb_dev_id = 95;
+                usecase->acdb_dev_id = 38;
+                usecase->sample_rate = 16000;
                 break;
             case ICC_CALL:
-                acdb_dev_id = 46;
+                usecase->acdb_dev_id = 46;
+                usecase->sample_rate = 16000;
                 break;
             default:
-                pa_log("No acdb id supported for usecase type (%d).", usecase_id);
+                ret = -1;
+                pa_log("No acdb id supported for usecase type (%d).", usecase->type);
         }
     }
-    return acdb_dev_id;
+    return ret;
 }
 
-int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
-    int acdb_dev_id = 0;
+int get_config_device_id(struct userdata *u, audio_usecase *usecase){
+    int ret = -1;
     pa_hashmap *gmap;
     acdb_group ***rmap;
     acdb_group **chmap;
@@ -420,7 +433,7 @@ int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir,
     pa_assert (u->rolemap);
     pa_assert (u->groupmap);
 
-    if (dir == ACDB_DEV_TYPE_OUT) {
+    if (usecase->dir == ACDB_DEV_TYPE_OUT) {
         rmap = u->rolemap->out;
         gmap = u->groupmap->out;
     } else {
@@ -428,50 +441,52 @@ int get_config_device_id(struct userdata *u, usecase_type_t usecase_id, int dir,
         gmap = u->groupmap->in;
     }
 
-    chmap = rmap[channel-1];
-	if (chmap)
-		group = chmap[usecase_id];
+    chmap = rmap[usecase->channels-1];
+    if (chmap)
+        group = chmap[usecase->type];
 
-    if (group)
-        acdb_dev_id = group->dev_id;
-    else {
-        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use builtin acdb id!", usecase_id, dir, channel);
-        acdb_dev_id = get_builtin_device_id(u, usecase_id, dir, channel);
+    if (group) {
+        usecase->acdb_dev_id = group->dev_id;
+        usecase->sample_rate = group->rate;
+        ret = 0;
+    } else {
+        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use builtin acdb id!", usecase->type, usecase->dir, usecase->channels);
+        ret = get_builtin_device_id(u, usecase);
     }
 
-    return acdb_dev_id;
+    return ret;
 }
 
-int get_acdb_device_id(struct userdata *u, usecase_type_t usecase_id, int dir, uint8_t channel){
-    int acdb_dev_id = 0;
+int get_acdb_device_id(struct userdata *u, audio_usecase *usecase){
+    int ret = -1;
 
     if(u->config_file_flag) {
         pa_log_info ("Apply acdb configuration file.");
-        acdb_dev_id = get_config_device_id(u, usecase_id, dir, channel);
+        ret = get_config_device_id(u, usecase);
     }
     else {
         pa_log_info ("Apply builtin default acdb id configuration.");
-        acdb_dev_id = get_builtin_device_id(u, usecase_id, dir, channel);
+        ret = get_builtin_device_id(u, usecase);
     }
 
-    return acdb_dev_id;
+    return ret;
 }
 
 
 
 static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *sink_input, struct userdata *udata){
     struct userdata *my_data = (struct userdata *)udata;
-    int acdb_dev_id = 0;
-    audio_usecase usecase;
+    audio_usecase *usecase;
     const char *role;
-    int dir = ACDB_DEV_TYPE_OUT;
-    int app_id = APP_ID_OUT;
+    int ret;
 
     pa_log_info("SINK_INPUT_PUT hook fired.");
+    usecase = pa_xnew0 (audio_usecase, 1);
 
-    usecase.sample_rate = sink_input->sample_spec.rate;
-    usecase.channels = sink_input->channel_map.channels;
-    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase.sample_rate, usecase.channels);
+    usecase->dir = ACDB_DEV_TYPE_OUT;
+    usecase->app_id = APP_ID_OUT;
+    usecase->channels = sink_input->channel_map.channels;
+    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase->sample_rate, usecase->channels);
 
     role = pa_proplist_gets(sink_input->proplist, PA_PROP_MEDIA_ROLE);
     if(!role)
@@ -480,32 +495,38 @@ static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *
 
     if (pa_streq(role, "abstract")){
         pa_log_info("Got abstract role, skip it.");
-        return PA_HOOK_OK;
+        goto end;
     }
 
-    usecase.type = get_usecase_type_id(role, dir);
-    acdb_dev_id = get_acdb_device_id(my_data, usecase.type, dir, usecase.channels);
+    usecase->type = get_usecase_type_id(role, usecase->dir);
+    ret = get_acdb_device_id(my_data, usecase);
+    if (ret < 0) {
+        pa_log("Get acdb device id for media role (%s) failed!", role);
+        goto end;
+    }
 
     /* send payload to acdbloader */
-    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, dir, app_id, usecase.sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase->type, usecase->acdb_dev_id);
+    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate);
 
+end:
+    pa_xfree (usecase);
     return PA_HOOK_OK;
 }
 
 static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_output *source_output, struct userdata *udata){
     struct userdata *my_data = (struct userdata *)udata;
-    int acdb_dev_id = 0;
-    audio_usecase usecase;
+    audio_usecase *usecase;
     const char *role;
-    int dir = ACDB_DEV_TYPE_IN;
-    int app_id = APP_ID_IN;
+    int  ret;
 
     pa_log_info("SOURCE_OUTPUT_PUT hook fired.");
+    usecase = pa_xnew0 (audio_usecase, 1);
 
-    usecase.sample_rate = source_output->sample_spec.rate;
-    usecase.channels = source_output->channel_map.channels;
-    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase.sample_rate, usecase.channels);
+    usecase->dir = ACDB_DEV_TYPE_IN;
+    usecase->app_id = APP_ID_IN;
+    usecase->channels = source_output->channel_map.channels;
+    pa_log_debug("sample rate is (%d), number of channel is (%d)", usecase->sample_rate, usecase->channels);
 
     role = pa_proplist_gets(source_output->proplist, PA_PROP_MEDIA_ROLE);
     if(!role)
@@ -514,7 +535,7 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
 
     if (pa_streq(role,"abstract")){
         pa_log_info("Got abstract role, skip it.");
-        return PA_HOOK_OK;
+        goto end;
     }
 
     /* The capture path for some hostless usecase  does not require calibration since
@@ -523,16 +544,22 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
     if (pa_streq(role,"sdars_tuner_local_amp")||
              pa_streq(role,"a2dp_sink_hostless_pri")){
         pa_log_info("Got %s role, skip it.", role);
-        return PA_HOOK_OK;
+        goto end;
     }
 
-    usecase.type = get_usecase_type_id(role, dir);
-    acdb_dev_id = get_acdb_device_id(my_data, usecase.type, dir, usecase.channels);
+    usecase->type = get_usecase_type_id(role, usecase->dir);
+    ret = get_acdb_device_id(my_data, usecase);
+    if (ret < 0) {
+        pa_log("Get acdb device id for media role (%s) failed!", role);
+        goto end;
+    }
 
     /* send payload to acdbloader */
-    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase.type, acdb_dev_id);
-    my_data->acdb_send_audio_cal(acdb_dev_id, dir, app_id, usecase.sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase->type, usecase->acdb_dev_id);
+    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate);
 
+end:
+    pa_xfree(usecase);
     return PA_HOOK_OK;
 }
 

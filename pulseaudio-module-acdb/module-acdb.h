@@ -54,6 +54,7 @@ typedef struct {
     char *name;
     int dir;
     int dev_id;
+    uint32_t rate;
     uint8_t minchannel;
     uint8_t maxchannel;
 } acdb_group;
@@ -92,6 +93,9 @@ struct audio_usecase{
     usecase_type_t type;
     uint32_t sample_rate;
     uint8_t channels;
+    int dir;
+    int app_id;
+    int acdb_dev_id;
 };
 
 #endif
