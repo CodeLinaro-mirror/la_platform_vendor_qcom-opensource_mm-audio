@@ -203,6 +203,8 @@ acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, co
     else
         pa_hashmap_put (gmap->in, group->name, group);
     pa_log_debug ("acdb group '%s' created, device type is '%d', rate is %d, id is '%d'.", group->name, group->dir, group->rate, group->dev_id);
+
+    return group;
 }
 
 

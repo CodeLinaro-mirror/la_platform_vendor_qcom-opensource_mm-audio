@@ -1121,6 +1121,10 @@ static pa_hook_result_t device_state_changed_hook_callback(pa_core *c, pa_object
         pa_sink_state_t state = pa_sink_get_state(s);
 
         dev_class = pa_proplist_gets(s->proplist, PA_PROP_DEVICE_CLASS);
+        if (!dev_class) {
+            pa_log("Invalid sink dev_class!");
+            return ret;
+        }
         if (pa_streq(dev_class, "abstract") || pa_streq(dev_class, "monitor")) {
             pa_log_debug("%s skip dev_class %s sink name %s", __FUNCTION__, dev_class, s->name);
             return ret;
@@ -1144,6 +1148,10 @@ static pa_hook_result_t device_state_changed_hook_callback(pa_core *c, pa_object
         pa_source_state_t state = pa_source_get_state(s);
 
         dev_class = pa_proplist_gets(s->proplist, PA_PROP_DEVICE_CLASS);
+        if (!dev_class) {
+            pa_log("Invalid source dev_class!");
+            return ret;
+        }
         if (pa_streq(dev_class, "abstract") || pa_streq(dev_class, "monitor")) {
             pa_log_debug("%s skip dev_class %s source name %s", __FUNCTION__, dev_class, s->name);
             return ret;
