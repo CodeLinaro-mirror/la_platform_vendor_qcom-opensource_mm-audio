@@ -914,8 +914,10 @@ static int audio_codec_extension_cb(pa_native_protocol *p,
             if (audio_codec_pp_tunnel_cmd(u, input_data, input_size, expected_size, output_data, &output_size))
                 goto fail;
 
-            pa_tagstruct_putu32(reply, output_size);
+            if (output_size > expected_size)
+                output_size = expected_size;
 
+            pa_tagstruct_putu32(reply, output_size);
             if (output_size)
                 for (i=0; i<output_size; i++)
                     pa_tagstruct_putu8(reply, output_data[i]);
