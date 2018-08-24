@@ -3,7 +3,7 @@ Module_acdb.c -- Pulseaudio module acdb is a module
 belongs to pulseaudio, which could be loaded by pulseaudio.It used to
 send audio calibration data when audio usecase setup.
 
-Copyright (c) 2016-2017, The Linux Foundation. All rights reserved.
+Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -449,6 +449,9 @@ int get_config_device_id(struct userdata *u, audio_usecase *usecase){
         gmap = u->groupmap->in;
     }
 
+    if(usecase->channels > MAX_CHANNEL)
+        return -1;
+
     chmap = rmap[usecase->channels-1];
     if (chmap)
         group = chmap[usecase->type];
@@ -457,9 +460,6 @@ int get_config_device_id(struct userdata *u, audio_usecase *usecase){
         usecase->acdb_dev_id = group->dev_id;
         usecase->sample_rate = group->rate;
         ret = 0;
-    } else {
-        pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use builtin acdb id!", usecase->type, usecase->dir, usecase->channels);
-        ret = get_builtin_device_id(u, usecase);
     }
 
     return ret;
@@ -471,6 +471,10 @@ int get_acdb_device_id(struct userdata *u, audio_usecase *usecase){
     if(u->config_file_flag) {
         pa_log_info ("Apply acdb configuration file.");
         ret = get_config_device_id(u, usecase);
+        if(ret) {
+            pa_log_debug("No config for usecase id (%d) with direction (%d) and channel (%d), use builtin acdb id!", usecase->type, usecase->dir, usecase->channels);
+            ret = get_builtin_device_id(u, usecase);
+        }
     }
     else {
         pa_log_info ("Apply builtin default acdb id configuration.");
