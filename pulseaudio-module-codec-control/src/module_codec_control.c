@@ -1230,23 +1230,6 @@ int pa__init(pa_module*m) {
     m->userdata = u = pa_xnew0(struct cc_userdata, 1);
     u->core = m->core;
     u->module = m;
-    u->codec_list = pa_idxset_new((pa_hash_func_t)codec_control_hash_func, (pa_compare_func_t)codec_control_compare_func);
-
-    u->protocol = pa_native_protocol_get(m->core);
-    pa_native_protocol_install_ext(u->protocol, m, audio_codec_extension_cb);
-
-    /* hook start of sink input/source output to enable modifiers */
-    /* A little bit later than module-role-cork */
-    u->sink_input_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_PUT], PA_HOOK_LATE+3, (pa_hook_cb_t) sink_input_put_hook_callback, u);
-    u->source_output_put_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_PUT], PA_HOOK_LATE+3, (pa_hook_cb_t) source_output_put_hook_callback, u);
-
-    /* A little bit later than module-stream-restore, a little bit earlier than module-intended-roles, module-rescue-streams, ... */
-    u->sink_input_unlink_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_INPUT_UNLINK], PA_HOOK_LATE+3, (pa_hook_cb_t) sink_input_unlink_hook_callback, u);
-    u->source_output_unlink_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_OUTPUT_UNLINK], PA_HOOK_LATE+3, (pa_hook_cb_t) source_output_unlink_hook_callback, u);
-
-   /* monitor the sink/source state change */
-    u->sink_state_changed_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SINK_STATE_CHANGED], PA_HOOK_LATE+3, (pa_hook_cb_t) device_state_changed_hook_callback, u);
-    u->source_state_changed_hook_slot = pa_hook_connect(&m->core->hooks[PA_CORE_HOOK_SOURCE_STATE_CHANGED], PA_HOOK_LATE+3, (pa_hook_cb_t) device_state_changed_hook_callback, u);
 
     u->plugin_handle = dlopen(LIB_PLUGIN_DRIVER, RTLD_NOW);
     if (u->plugin_handle == NULL) {
@@ -1282,7 +1265,6 @@ int pa__init(pa_module*m) {
         }
     }
 
-    audio_codec_activate_once(u);
 
     pa_log_info("Load Codec Control Module Success!!!");
     return 0;

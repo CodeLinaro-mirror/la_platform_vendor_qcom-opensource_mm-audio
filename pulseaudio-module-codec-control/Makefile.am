@@ -20,7 +20,7 @@ configdir = $(sysconfdir)/pulse
 
 EXTRA_DIST = $(config_DATA)
 
-module_codec_control_la_LDFLAGS = -module -avoid-version -Wl,--no-undefined
+module_codec_control_la_LDFLAGS = -module -avoid-version -Wl,--no-undefined -ldl
 
 module_codec_control_la_LIBADD = $(AM_LIBADD) $(CONDITIONAL_LIBS)              \
                                  $(LIBPULSE_LIBS) $(PULSEDEVEL_LIBS)
