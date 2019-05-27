@@ -14,7 +14,7 @@ EXTRA_DIST = $(config_DATA)
 
 
 
-module_acdb_la_LDFLAGS = -module -avoid-version -Wl,--no-undefined
+module_acdb_la_LDFLAGS = -module -avoid-version -Wl,--no-undefined,-ldl,-ljson-c
 
 module_acdb_la_LIBADD = $(AM_LIBADD) $(CONDITIONAL_LIBS)              \
                         $(LIBPULSE_LIBS) $(PULSEDEVEL_LIBS)
