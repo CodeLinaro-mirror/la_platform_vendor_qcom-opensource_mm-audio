@@ -39,6 +39,13 @@ AC_SUBST(ACLOCAL_AMFLAGS, "-I m4")
 #  CC_CHECK_CFLAGS([$flag], [CFLAGS="$CFLAGS $flag"])
 #done
 
+AC_ARG_ENABLE([acdbservice],
+        AC_HELP_STRING([--enable-acdbservice],
+                [enable acdbservice, build acdb-loader with C/S mode]),
+                [enable_acdbservice="${enableval}"],
+                enable_acdbservice=no)
+AM_CONDITIONAL([ENABLE_ACDBSERVICE], [test "x${enable_acdbservice}" = "xyes"])
+
 AC_LTDL_ENABLE_INSTALL
 AC_LIBLTDL_INSTALLABLE
 AC_LIBTOOL_DLOPEN

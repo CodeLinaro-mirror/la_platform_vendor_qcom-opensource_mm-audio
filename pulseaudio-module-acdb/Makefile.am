@@ -21,3 +21,6 @@ module_acdb_la_LIBADD = $(AM_LIBADD) $(CONDITIONAL_LIBS)              \
 module_acdb_la_CFLAGS = $(AM_CFLAGS) $(CONDITIONAL_CFLAGS)            \
                         $(LIBPULSE_CFLAGS) $(PULSEDEVEL_CFLAGS)
 
+if ENABLE_ACDBSERVICE
+module_acdb_la_CFLAGS += -DENABLE_ACDB_SERVICE
+endif
