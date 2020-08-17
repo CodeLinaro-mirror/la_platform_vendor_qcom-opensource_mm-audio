@@ -193,6 +193,11 @@ acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, co
     pa_assert (u);
     pa_assert_se (gmap = u->groupmap);
 
+    if (!dev_type) {
+        dev_type = "none";
+        pa_log_info("dev_type is (%s)", dev_type);
+    }
+
     group = pa_xnew0 (acdb_group, 1);
     group->name = pa_xstrdup (name);
     group->dir = pa_streq(dev_type, "OUT") ? ACDB_DEV_TYPE_OUT : ACDB_DEV_TYPE_IN;
@@ -221,6 +226,16 @@ bool acdb_map_role_to_group (struct userdata *u, const char *role, const char *d
     pa_assert (u);
     pa_assert (u->rolemap);
     pa_assert (u->groupmap);
+
+    if (!role) {
+        role = "none";
+        pa_log_info("Media role is (%s)", role);
+    }
+
+    if (!dev_type) {
+        dev_type = "none";
+        pa_log_info("dev_type is (%s)", dev_type);
+    }
 
     if (pa_streq(dev_type, "OUT")) {
         rmap = u->rolemap->out;
