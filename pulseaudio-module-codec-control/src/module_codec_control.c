@@ -1118,7 +1118,6 @@ static pa_hook_result_t device_state_changed_hook_callback(pa_core *c, pa_object
 
     if (pa_sink_isinstance(o)) {
         pa_sink *s = PA_SINK(o);
-        pa_sink_state_t state = pa_sink_get_state(s);
 
         dev_class = pa_proplist_gets(s->proplist, PA_PROP_DEVICE_CLASS);
         if (!dev_class) {
@@ -1145,7 +1144,6 @@ static pa_hook_result_t device_state_changed_hook_callback(pa_core *c, pa_object
         ret = audio_codec_do_inactivate(u, o, AUDIO_PLAYBACK, role);
     } else if (pa_source_isinstance(o)) {
         pa_source *s = PA_SOURCE(o);
-        pa_source_state_t state = pa_source_get_state(s);
 
         dev_class = pa_proplist_gets(s->proplist, PA_PROP_DEVICE_CLASS);
         if (!dev_class) {
