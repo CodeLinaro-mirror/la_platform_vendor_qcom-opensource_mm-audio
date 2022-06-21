@@ -3,7 +3,7 @@ m4_define(PAVER, regexp(FULL_PAVER, [\([0123456789.]+\).*], [\1]))
 
 AC_PREREQ(2.61)
 
-AC_INIT([pulseaudio-module-acdb],1.0.0)
+AC_INIT([pulseaudio-module-acdb],%PULSEAUDIO_VERSION%)
 
 AC_CONFIG_SRCDIR([module-acdb.c])
 AC_CONFIG_HEADER([config.h])
