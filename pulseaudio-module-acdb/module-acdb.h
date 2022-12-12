@@ -29,8 +29,11 @@ BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
 IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-***/
 
+Changes from Qualcomm Innovation Center are provided under the following license:
+Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+SPDX-License-Identifier: BSD-3-Clause-Clear
+***/
 #ifndef fooacdbfoo
 #define fooacdbfoo
 
@@ -49,7 +52,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MAX_CHANNEL 6
 
 typedef int  (*acdb_init_t)(const char *, char *, int);
-typedef void (*acdb_send_audio_cal_t)(int, int, int, int);
+typedef void (*acdb_send_audio_cal_t)(int, int, int, int, int, int);
 typedef void (*acdb_deallocate_t)();
 
 typedef struct audio_usecase audio_usecase;
@@ -58,6 +61,7 @@ typedef struct {
     char *name;
     int dir;
     int dev_id;
+    int fedai_id;
     uint32_t rate;
     uint8_t minchannel;
     uint8_t maxchannel;
@@ -101,6 +105,7 @@ struct audio_usecase{
     int dir;
     int app_id;
     int acdb_dev_id;
+    int fedai_id;
 };
 
 #endif
