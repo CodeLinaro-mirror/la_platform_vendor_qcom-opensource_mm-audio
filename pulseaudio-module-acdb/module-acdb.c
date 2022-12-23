@@ -29,6 +29,10 @@ BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
 IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Changes from Qualcomm Innovation Center are provided under the following license:
+Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+SPDX-License-Identifier: BSD-3-Clause-Clear
 ***/
 
 #ifdef HAVE_CONFIG_H
@@ -185,7 +189,7 @@ usecase_type_t get_usecase_type_id(const char* role, int dir){
     return usecase_id;
 }
 
-acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, const char *dev_type, uint32_t rate, int id)
+acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, const char *dev_type, uint32_t rate, int id, int fedai_id)
 {
     acdb_groupmap *gmap;
     acdb_group *group;
@@ -203,15 +207,16 @@ acdb_group *acdb_create_topology_group (struct userdata *u, const char *name, co
     group->dir = pa_streq(dev_type, "OUT") ? ACDB_DEV_TYPE_OUT : ACDB_DEV_TYPE_IN;
     group->rate = rate;
     group->dev_id = id;
+    group->fedai_id = fedai_id;
     if (pa_streq(dev_type, "OUT"))
         pa_hashmap_put (gmap->out, group->name, group);
     else
         pa_hashmap_put (gmap->in, group->name, group);
-    pa_log_debug ("acdb group '%s' created, device type is '%d', rate is %d, id is '%d'.", group->name, group->dir, group->rate, group->dev_id);
+
+    pa_log_debug ("acdb group '%s' created, device type is '%d', rate is %d, id is '%d' fedai_id:%d .", group->name, group->dir, group->rate, group->dev_id, group->fedai_id);
 
     return group;
 }
-
 
 bool acdb_map_role_to_group (struct userdata *u, const char *role, const char *dev_type, uint8_t minch, uint8_t maxch, const char *name)
 {
@@ -260,13 +265,11 @@ bool acdb_map_role_to_group (struct userdata *u, const char *role, const char *d
         }
 
         chmap[usecase_id] = group;
-
     }
     pa_log_debug ("Mapping role '%s' with channels [%d:%d] to acdb group '%s'.", role, minch, maxch, name);
 
     return true;
 }
-
 
 bool acdb_config_file_parse (struct userdata *u, const char *path)
 {
@@ -307,6 +310,7 @@ bool acdb_config_file_parse (struct userdata *u, const char *path)
         const char *name, *dev_type;
         uint32_t rate;
         int id;
+        int fedai_id;
         elt = json_object_array_get_idx (sct, i);
         json_object_object_get_ex (elt, "name", &tmp);
         if(!tmp) goto parse_failed;
@@ -320,7 +324,12 @@ bool acdb_config_file_parse (struct userdata *u, const char *path)
         json_object_object_get_ex (elt, "dev_id", &tmp);
         if(!tmp) goto parse_failed;
         id = json_object_get_int (tmp);
-        acdb_create_topology_group(u, name, dev_type, rate, id);
+
+        /* Get fedai_id from pulseaudio-acdb.cfg, this fedai_id come from audio-kernel/asoc/msm-pcm-routing-v2.h */
+        json_object_object_get_ex (elt, "fedai_id", &tmp);
+        if(!tmp) goto parse_failed;
+        fedai_id = json_object_get_int (tmp);
+        acdb_create_topology_group(u, name, dev_type, rate, id, fedai_id);
     }
 
     /* [rolemap] section */
@@ -353,6 +362,7 @@ parse_failed:
     pa_log_info ("Parse configuration file failed.");
     return false;
 }
+
 
 int get_builtin_device_id(struct userdata *u, audio_usecase *usecase){
     int ret = 0;
@@ -442,6 +452,7 @@ int get_builtin_device_id(struct userdata *u, audio_usecase *usecase){
                 pa_log("No acdb id supported for usecase type (%d).", usecase->type);
         }
     }
+
     return ret;
 }
 
@@ -474,9 +485,11 @@ int get_config_device_id(struct userdata *u, audio_usecase *usecase){
     if (group) {
         usecase->acdb_dev_id = group->dev_id;
         usecase->sample_rate = group->rate;
+        usecase->fedai_id = group->fedai_id;
         ret = 0;
     }
 
+    pa_log_info("%s acdb_id :%d rate:%d fedai_id:%d ret:%d usecase->channels:%d fedai_id:%d .", __func__, usecase->acdb_dev_id, usecase->sample_rate, usecase->fedai_id, ret, usecase->channels, usecase->fedai_id);
     return ret;
 }
 
@@ -532,8 +545,8 @@ static pa_hook_result_t sink_input_put_hook_callback(pa_core *c, pa_sink_input *
     }
 
     /* send payload to acdbloader */
-    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase->type, usecase->acdb_dev_id);
-    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d), fedai_id (%d)", role, usecase->type, usecase->acdb_dev_id, usecase->fedai_id);
+    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate, usecase->fedai_id, usecase->sample_rate);
 
 end:
     pa_xfree (usecase);
@@ -572,22 +585,22 @@ static pa_hook_result_t source_output_put_hook_callback(pa_core *c, pa_source_ou
         goto end;
     }
 
-    if (pa_streq(role,"voice_ecns")){
-       usecase->acdb_dev_id = 100;
-       usecase->sample_rate = 48000;
-       pa_log_info("%s: sending audio calibration for voice_ecns_ref, acdb_id is (%d)", __func__, usecase->acdb_dev_id);
-       my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate);
-    }
-
     usecase->type = get_usecase_type_id(role, usecase->dir);
     ret = get_acdb_device_id(my_data, usecase);
     if (ret < 0) {
         pa_log("Get acdb device id for media role (%s) failed!", role);
         goto end;
     }
+
+    if (pa_streq(role,"voice_ecns")){
+       usecase->acdb_dev_id = 100;
+       usecase->sample_rate = 48000;
+       pa_log_info("%s: sending audio calibration for voice_ecns_ref, acdb_id is (%d)", __func__, usecase->acdb_dev_id);
+       my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate, usecase->fedai_id, usecase->sample_rate);
+    }
     /* send payload to acdbloader */
-    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d)", role, usecase->type, usecase->acdb_dev_id);
-    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate);
+    pa_log_info("Sending audio calibration for media role (%s), usecase type is (%d), acdb_id is (%d) fedai_id(%d)", role, usecase->type, usecase->acdb_dev_id, usecase->fedai_id);
+    my_data->acdb_send_audio_cal(usecase->acdb_dev_id, usecase->dir, usecase->app_id, usecase->sample_rate, usecase->fedai_id, usecase->sample_rate);
 
 end:
     pa_xfree(usecase);
@@ -647,7 +660,7 @@ int pa__init(pa_module* m)
     else
         pa_log_info("Initialize ACDB successful!");
 
-    u->acdb_send_audio_cal = (acdb_send_audio_cal_t)dlsym(u->acdb_handle, "acdb_loader_send_audio_cal_v2");
+    u->acdb_send_audio_cal = (acdb_send_audio_cal_t)dlsym(u->acdb_handle, "acdb_loader_send_audio_cal_v4");
     if(!u->acdb_send_audio_cal) {
         pa_log("Could not find the symbol acdb_send_audio_cal from %s.", LIB_ACDB_LOADER);
         goto fail;;
